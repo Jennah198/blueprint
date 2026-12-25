@@ -122,7 +122,7 @@ export function fileScore(path: string): number {
   if (/(^|\/)app\/.*(page|layout|route)\.(t|j)sx?$/.test(p)) s += 45;
   if (/(^|\/)pages\/.*\.(t|j)sx?$/.test(p)) s += 35;
   if (/(^|\/)(next|vite|nuxt|svelte|astro|tailwind|webpack|tsconfig|angular)\.?config\.\w+$|tsconfig\.json$/.test(p)) s += 30;
-  if (/\.env\.(example|sample|template)$|(^|\/)env\.example$/.test(p)) s += 45;
+  if (/(^|\/)\.env(\.[\w.-]+)?$|(^|\/)env\.example$/.test(p)) s += 45; // committed .env files are read so the scanner can judge them
   if (/(^|\/)(services?|lib|utils?|core|store|stores|hooks|context)(\/|\.)/.test(p)) s += 20;
   if (/(^|\/)(components?|screens?|widgets?)\//.test(p)) s += 15;
   if (/(^|\/)(tests?|__tests__|spec)\/|\.(test|spec)\./.test(p)) s -= 15;

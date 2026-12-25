@@ -4,7 +4,7 @@
  */
 
 export type Field = { name: string; type: string; pk?: boolean; fk?: string; nullable?: boolean; unique?: boolean };
-export type Entity = { name: string; fields: Field[]; source: string };
+export type Entity = { name: string; fields: Field[]; source: string; table?: string };
 export type Relation = { from: string; to: string; label: string; cardinality: "one-to-one" | "one-to-many" | "many-to-many" | "many-to-one" };
 export type DataModel = { entities: Entity[]; relations: Relation[]; sources: string[] };
 
@@ -93,23 +93,52 @@ function django(file: string, text: string, model: DataModel) {
   }
 }
 
+/** Splits a class body into statements: a line plus any more-indented continuation lines. */
+function statements(body: string): string[] {
+  const lines = body.split("\n");
+  const indent = lines.find((l) => l.trim())?.match(/^[ \t]*/)?.[0].length ?? 4;
+  const out: string[] = [];
+  for (const l of lines) {
+    if (!l.trim() || l.trim().startsWith("#")) continue;
+    const ind = l.match(/^[ \t]*/)![0].length;
+    if (ind > indent || /^\s*[)\]]/.test(l)) { if (out.length) out[out.length - 1] += " " + l.trim(); }
+    else out.push(l.trim());
+  }
+  return out;
+}
+
 function sqlalchemy(file: string, text: string, model: DataModel) {
+  const sqlModelBases = new Map<string, Field[]>();
   for (const m of text.matchAll(/^class\s+(\w+)\(([^)]*)\):\n((?:[ \t]+.*\n|\s*\n)*)/gm)) {
     const [, name, bases, body] = m;
-    const isSqlModel = /SQLModel/.test(bases) && /table\s*=\s*True/.test(bases);
-    if (!/__tablename__|Column\(|mapped_column\(/.test(body) && !isSqlModel) continue;
+    const isTable = /table\s*=\s*True/.test(bases);
+    const sqlModelish = /SQLModel/.test(bases) || bases.split(",").some((b) => sqlModelBases.has(b.trim()));
+    const classic = /__tablename__|Column\(|mapped_column\(/.test(body);
+    if (!classic && !sqlModelish) continue;
     const fields: Field[] = [];
-    for (const f of body.matchAll(/^[ \t]+(\w+)\s*(?::\s*([^=\n]+))?=\s*(?:db\.)?(Column|mapped_column|Field)\(([^\n]*)/gm)) {
-      const [, fname, annot, , args] = f;
-      if (fname.startsWith("__")) continue;
-      const typeMatch = args.match(/^\s*(?:db\.)?(\w+)/);
+    for (const st of statements(body)) {
+      const f = st.match(/^(\w+)\s*(?::\s*([^=]+?))?\s*(?:=\s*(.*))?$/);
+      if (!f) continue;
+      const [, fname, annot, value = ""] = f;
+      if (fname.startsWith("_") || /^(class|def|return|pass|model_config)$/.test(fname) || /Relationship\(|relationship\(/.test(value)) continue;
+      const call = value.match(/^(?:db\.|sa\.)?(Column|mapped_column|Field)\((.*)\)?$/);
+      if (classic && !call) continue; // plain SQLAlchemy: only Column/mapped_column lines are columns
+      if (!classic && !annot) continue; // SQLModel: columns are annotated
+      const args = call?.[2] ?? "";
+      const typeMatch = args.match(/^\s*(?:db\.|sa\.)?([A-Z]\w*)/);
       const fk = args.match(/ForeignKey\(\s*["'](\w+)\.\w+["']/)?.[1] ?? args.match(/foreign_key\s*=\s*["'](\w+)\.\w+["']/)?.[1];
-      const type = (annot?.replace(/Mapped\[|\]$/g, "").trim()) || (typeMatch && !/ForeignKey/.test(typeMatch[1]) ? typeMatch[1] : "column");
-      fields.push({ name: fname, type: type.slice(0, 40), pk: /primary_key\s*=\s*True/.test(args), fk, nullable: /nullable\s*=\s*True|Optional\[/.test(args + (annot || "")), unique: /unique\s*=\s*True/.test(args) });
+      const cleanAnnot = annot?.replace(/^Mapped\[(.*)\]$/, "$1").replace(/\s*\|\s*None$/, "").replace(/^Optional\[(.*)\]$/, "$1").trim();
+      const type = cleanAnnot || (typeMatch && typeMatch[1] !== "ForeignKey" ? typeMatch[1] : "column");
+      fields.push({ name: fname, type: type.slice(0, 40), pk: /primary_key\s*=\s*True/.test(args), fk,
+        nullable: /nullable\s*=\s*True|Optional\[|\|\s*None/.test(args + (annot || "")), unique: /unique\s*=\s*True/.test(args) });
     }
-    const table = body.match(/__tablename__\s*=\s*["'](\w+)["']/)?.[1];
-    for (const f of fields) if (f.fk) model.relations.push({ from: name, to: f.fk, label: f.name, cardinality: "many-to-one" });
-    model.entities.push({ name: table ? `${name}` : name, fields, source: file });
+    if (sqlModelish && !isTable && !classic) { sqlModelBases.set(name, fields); continue; }
+    const inherited = bases.split(",").flatMap((b) => sqlModelBases.get(b.trim()) ?? []);
+    const all = [...inherited.filter((f) => !fields.some((x) => x.name === f.name)), ...fields];
+    all.sort((a, b) => Number(!!b.pk) - Number(!!a.pk));
+    const table = body.match(/__tablename__\s*=\s*["'](\w+)["']/)?.[1] ?? (isTable ? name.toLowerCase() : undefined);
+    for (const f of all) if (f.fk) model.relations.push({ from: name, to: f.fk, label: f.name, cardinality: "many-to-one" });
+    model.entities.push({ name, fields: all, source: file, table });
   }
 }
 
@@ -175,8 +204,13 @@ function mongoose(file: string, text: string, model: DataModel) {
 
 export function extractDataModel(files: Record<string, string>): DataModel {
   const model: DataModel = { entities: [], relations: [], sources: [] };
-  const paths = Object.keys(files).sort();
+  // Schema definitions first; SQL migrations only when nothing else describes the data (an ORM's
+  // generated migrations would otherwise duplicate every table).
+  const isMigration = (p: string) => /(^|\/)(migrations?|alembic|versions)\//.test(p);
+  const paths = Object.keys(files).sort((a, b) => Number(isMigration(a)) - Number(isMigration(b)) || a.localeCompare(b));
   for (const file of paths) {
+    if (model.entities.length >= MAX_ENTITIES) break;
+    if (isMigration(file) && model.entities.length) continue;
     const text = files[file];
     const before = model.entities.length;
     if (file.endsWith(".prisma")) prisma(file, text, model);
@@ -185,14 +219,22 @@ export function extractDataModel(files: Record<string, string>): DataModel {
     else if (file.endsWith(".py") && /(Column\(|mapped_column\(|SQLModel)/.test(text)) sqlalchemy(file, text, model);
     else if (/\.(t|j)s$|\.mjs$|\.cjs$/.test(file) && /(new\s+|mongoose\.)Schema\(/.test(text)) mongoose(file, text, model);
     if (model.entities.length > before) model.sources.push(file);
-    if (model.entities.length >= MAX_ENTITIES) break;
   }
-  model.entities = model.entities.slice(0, MAX_ENTITIES);
-  const known = new Set(model.entities.map((e) => e.name.toLowerCase()));
+  // one entity per name (first definition wins)
+  const byName = new Map<string, Entity>();
+  for (const e of model.entities) if (!byName.has(e.name.toLowerCase())) byName.set(e.name.toLowerCase(), e);
+  model.entities = [...byName.values()].slice(0, MAX_ENTITIES);
+  // foreign keys often name the table ("users.id"); point them at the entity ("User")
+  const resolve = new Map<string, string>();
+  for (const e of model.entities) {
+    resolve.set(e.name.toLowerCase(), e.name);
+    if (e.table) resolve.set(e.table.toLowerCase(), e.name);
+  }
+  for (const e of model.entities) for (const f of e.fields) if (f.fk) f.fk = resolve.get(f.fk.toLowerCase()) ?? f.fk;
   const seen = new Set<string>();
-  model.relations = model.relations.filter((r) => {
+  model.relations = model.relations.map((r) => ({ ...r, from: resolve.get(r.from.toLowerCase()) ?? r.from, to: resolve.get(r.to.toLowerCase()) ?? r.to })).filter((r) => {
     const k = `${r.from}|${r.to}|${r.label}`;
-    if (seen.has(k) || !known.has(r.from.toLowerCase())) return false;
+    if (seen.has(k) || !resolve.has(r.from.toLowerCase())) return false;
     seen.add(k);
     return true;
   }).slice(0, 120);

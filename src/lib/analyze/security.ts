@@ -27,6 +27,23 @@ const SECRET_PATTERNS: { name: string; re: RegExp }[] = [
 
 const PLACEHOLDER = /(x{4,}|\*{3,}|<[^>]+>|your[_-]?|example|changeme|placeholder|dummy|test|fake|sample|\.\.\.)/i;
 
+/** Database URLs that point at this machine or a Docker Compose service are local development defaults. */
+const LOCAL_DB = /@(localhost|127\.0\.0\.1|0\.0\.0\.0|host\.docker\.internal|db|database|postgres|postgresql|mysql|mariadb|mongo|mongodb|redis)(:\d+)?([/?]|$)/i;
+const DEV_VALUE = /^(changethis|change[_-]?me|secret|password|pass|admin|root|dev|development|local|none|null|true|false|\d{1,6})$/i;
+
+/** Names of secret-looking variables in a .env file whose values look real. Values are never returned. */
+export function envSecrets(text: string): string[] {
+  const out: string[] = [];
+  for (const line of text.split("\n")) {
+    const m = line.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/);
+    if (!m || !isSecretName(m[1])) continue;
+    const v = m[2].replace(/\s+#.*$/, "").trim().replace(/^["']|["']$/g, "");
+    if (!v || v.length < 6 || DEV_VALUE.test(v) || PLACEHOLDER.test(v) || /^\$\{?\w+\}?$/.test(v) || LOCAL_DB.test(v) || /^https?:\/\/(localhost|127\.)/.test(v)) continue;
+    out.push(m[1]);
+  }
+  return out;
+}
+
 function lineOf(text: string, index: number) {
   return text.slice(0, index).split("\n").length;
 }
@@ -78,12 +95,23 @@ export function securityScan(tree: string[], files: Record<string, string>, deps
   const good: Good[] = [];
   const push = (f: Finding) => { if (findings.length < 80) findings.push(f); };
 
-  // 1. committed environment files
+  // 1. committed environment files: how bad it is depends on what is inside
   for (const p of tree) {
-    if (/(^|\/)\.env(\.[\w.-]+)?$/.test(p) && !/\.(example|sample|template|dist|defaults?)$/i.test(p)) {
-      push({ severity: "high", title: "Environment file committed to the repository", file: p,
-        detail: `${p} is in the repo. .env files usually hold passwords and API keys, and anything committed stays in git history even after deletion.`,
-        learn: "Keep real secrets out of git: add .env to .gitignore, commit a .env.example with empty values instead, and rotate (replace) any key that was ever committed." });
+    if (!/(^|\/)\.env(\.[\w.-]+)?$/.test(p) || /\.(example|sample|template|dist|defaults?)$/i.test(p)) continue;
+    const text = files[p];
+    const learn = "Keep real secrets out of git: add .env to .gitignore, commit a .env.example with empty values instead, and rotate (replace) any key that was ever committed. Some frameworks (Vite, Create React App) deliberately commit .env.development / .env.production for public settings only; anything in them ends up in the browser, so they must never hold secrets.";
+    if (text === undefined) {
+      push({ severity: "medium", title: "Environment file committed to the repository", file: p,
+        detail: `${p} is in the repo but wasn't read. Check that it holds no passwords or API keys: anything committed stays in git history even after deletion.`, learn });
+      continue;
+    }
+    const real = envSecrets(text);
+    if (real.length) {
+      push({ severity: "high", title: "Environment file with secrets committed", file: p,
+        detail: `${p} is in the repo and sets ${real.slice(0, 4).join(", ")}${real.length > 4 ? ` and ${real.length - 4} more` : ""} to values that look real (not shown). Anything committed stays in git history even after deletion.`, learn });
+    } else {
+      push({ severity: "low", title: "Environment file committed (only defaults spotted)", file: p,
+        detail: `${p} is in the repo. Its secret-looking settings are empty, placeholders or local development defaults, so this is probably deliberate, but make sure real values are only ever set on the server.`, learn });
     }
   }
 
@@ -93,7 +121,14 @@ export function securityScan(tree: string[], files: Record<string, string>, deps
       const m = re.exec(text);
       if (!m) continue;
       const window = text.slice(Math.max(0, m.index - 40), m.index + m[0].length + 10);
-      if (PLACEHOLDER.test(m[0]) || (name.includes("database") && PLACEHOLDER.test(window))) continue;
+      if (PLACEHOLDER.test(m[0]) || (name.includes("database") && (PLACEHOLDER.test(window) || LOCAL_DB.test(m[0])))) continue;
+      const lineText = text.slice(text.lastIndexOf("\n", m.index) + 1, text.indexOf("\n", m.index) >>> 0 || undefined);
+      if (name === "Google API key" && (/firebase/i.test(text.slice(Math.max(0, m.index - 300), m.index + 300)) || /\b(VITE_|NEXT_PUBLIC_|REACT_APP_|EXPO_PUBLIC_|PUBLIC_)\w*/.test(lineText))) {
+        push({ severity: "low", title: "Browser-side Google/Firebase API key", file, line: lineOf(text, m.index),
+          detail: `A Google API key (${mask(m[0])}) is shipped to the browser. Firebase and Maps web keys are public by design, so this is normal if the key is restricted.`,
+          learn: "Some keys are identifiers, not passwords: Firebase web config and browser Maps keys always end up in the page. Their safety comes from restrictions (allowed websites, allowed APIs) set in the Google Cloud console, and from Firebase Security Rules that decide who may read or write data. A key like this without restrictions can be abused on someone else's site and billed to you." });
+        continue;
+      }
       push({ severity: isTest(file) ? "medium" : "high", title: `Possible ${name} in the code`, file, line: lineOf(text, m.index),
         detail: `Something that looks like a real ${name} (${mask(m[0])}) is written directly in ${file}.`,
         learn: "Secrets belong in environment variables or a secret manager, never in source code. If this is a real key, revoke it with the provider and issue a new one: removing it from the code is not enough because git history keeps it." });

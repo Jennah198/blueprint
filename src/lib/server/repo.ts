@@ -3,7 +3,7 @@ import { buildFacts, type Facts } from "../analyze";
 import { fetchSnapshot, validName, RepoError, type Snapshot } from "../github";
 import { getJson, localGet, localSet, setJson } from "./store";
 
-const FACTS_VERSION = "f3";
+const FACTS_VERSION = "f4";
 
 export type Loaded = { facts: Facts; files: Record<string, string> };
 

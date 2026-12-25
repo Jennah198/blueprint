@@ -1,4 +1,5 @@
 import type { Facts } from "../analyze";
+import { CATALOG } from "@/lib/analyze/catalog";
 import type { SectionId } from "./sections";
 
 /**
@@ -116,8 +117,28 @@ export function terms(q: string): string[] {
 }
 
 /** Picks the files (and the best window inside each) most related to the question. */
+/** Words people use for a concept, mapped to words that appear in the code for it. */
+const CONCEPTS: [RegExp, string[]][] = [
+  [/\b(routes?|endpoints?|api|apis|handlers?|requests?)\b/i, ["route", "router", "get(", "post(", "handler", "export async function"]],
+  [/\b(auth|authentication|login|log in|sign ?in|sign ?up|session|password|jwt|token)\b/i, ["auth", "login", "session", "jwt", "password", "bcrypt", "token", "middleware"]],
+  [/\b(database|db|schema|models?|tables?|entities|data model|stored?)\b/i, ["schema", "model", "prisma", "query", "insert", "select", "collection"]],
+  [/\b(keys?|secrets?|env|environment|config(uration)?)\b/i, ["process.env", "os.environ", "getenv", "config", "settings"]],
+  [/\b(tests?|testing)\b/i, ["test(", "describe(", "expect(", "assert", "pytest"]],
+  [/\b(deploy|deployment|hosting|docker|ci)\b/i, ["dockerfile", "workflow", "vercel", "deploy", "fly", "render"]],
+  [/\b(ui|frontend|pages?|screens?|components?)\b/i, ["component", "page", "usestate", "props", "render"]],
+];
+
 export function retrieve(question: string, f: Facts, files: Record<string, string>, budget: number): { context: string; used: string[] } {
   const ts = terms(question);
+  // When the question names a technology ("Claude", "Stripe"), also look for the packages that bring it in.
+  for (const item of f.stack) {
+    const words = terms(`${item.name} ${item.id}`);
+    if (!words.some((w) => ts.includes(w))) continue;
+    const tech = CATALOG.find((t) => t.id === item.id);
+    for (const pkg of Object.values(tech?.match ?? {}).flat()) if (!ts.includes(pkg.toLowerCase())) ts.push(pkg.toLowerCase());
+  }
+  for (const [re, extra] of CONCEPTS) if (re.test(question)) for (const w of extra) if (!ts.includes(w)) ts.push(w);
+  const routeFiles = new Set(/\b(routes?|endpoints?|api|apis)\b/i.test(question) ? f.routes.filter((r) => r.kind === "api").map((r) => r.file) : []);
   const scored = Object.entries(files).filter(([p]) => !/\.env$/.test(p)).map(([path, text]) => {
     const lower = text.toLowerCase(), pl = path.toLowerCase();
     let score = 0;
@@ -128,6 +149,7 @@ export function retrieve(question: string, f: Facts, files: Record<string, strin
       score += Math.log2(1 + n) * 3;
     }
     if (f.keyFiles.slice(0, 6).some((k) => k.path === path)) score += 2;
+    if (routeFiles.has(path)) score += 8;
     return { path, text, score };
   }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score).slice(0, 10);
 

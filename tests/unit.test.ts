@@ -83,6 +83,50 @@ describe("data model", () => {
     expect(m.entities[0].fields.map((f) => f.name)).toEqual(["id", "team_id"]);
     expect(m.relations[0]).toMatchObject({ from: "User", to: "teams" });
   });
+  test("SQLModel: inherited fields, bare annotations, multi-line Field(), table-name foreign keys", () => {
+    const m = extractDataModel({ "backend/app/models.py": `from sqlmodel import Field, Relationship, SQLModel
+
+class UserBase(SQLModel):
+    email: EmailStr = Field(unique=True, index=True, max_length=255)
+    is_active: bool = True
+    full_name: str | None = Field(default=None, max_length=255)
+
+
+class UserCreate(UserBase):
+    password: str = Field(min_length=8, max_length=128)
+
+
+class User(UserBase, table=True):
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    hashed_password: str
+    items: list["Item"] = Relationship(back_populates="owner", cascade_delete=True)
+
+
+class Item(SQLModel, table=True):
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    owner_id: uuid.UUID = Field(
+        foreign_key="user.id", nullable=False, ondelete="CASCADE"
+    )
+    owner: User | None = Relationship(back_populates="items")
+` });
+    expect(m.entities.map((e) => e.name)).toEqual(["User", "Item"]);
+    expect(m.entities[0].fields.map((f) => f.name)).toEqual(["id", "email", "is_active", "full_name", "hashed_password"]);
+    expect(m.entities[0].fields[1]).toMatchObject({ type: "EmailStr", unique: true });
+    expect(m.entities[1].fields.find((f) => f.name === "owner_id")).toMatchObject({ fk: "User", type: "uuid.UUID" });
+    expect(m.relations).toEqual([{ from: "Item", to: "User", label: "owner_id", cardinality: "many-to-one" }]);
+  });
+  test("ORM migrations don't duplicate the schema", () => {
+    const m = extractDataModel({
+      "prisma/schema.prisma": "model User {\n  id Int @id\n}\n",
+      "prisma/migrations/2021_init/migration.sql": 'CREATE TABLE "User" ("id" SERIAL NOT NULL);\nCREATE TABLE "_UserFollows" ("A" INT);',
+    });
+    expect(m.entities.map((e) => e.name)).toEqual(["User"]);
+    expect(m.sources).toEqual(["prisma/schema.prisma"]);
+  });
+  test("SQLAlchemy foreign keys resolve __tablename__ to the class", () => {
+    const m = extractDataModel({ "m.py": "class Team(Base):\n    __tablename__ = 'teams'\n    id = Column(Integer, primary_key=True)\n\nclass User(Base):\n    __tablename__ = 'users'\n    id = Column(Integer, primary_key=True)\n    team_id = Column(Integer, ForeignKey('teams.id'))\n" });
+    expect(m.relations).toEqual([{ from: "User", to: "Team", label: "team_id", cardinality: "many-to-one" }]);
+  });
   test("Mongoose with nested objects and arrays", () => {
     const m = extractDataModel({ "models/schema.js": `const { Schema } = mongoose;\nconst EventSchema = new Schema(\n  {\n    title: { type: String, required: true },\n    organizer: {\n      type: mongoose.Schema.Types.ObjectId,\n      ref: "User",\n    },\n    price: { amount: { type: Number }, currency: String },\n    tags: [String],\n    attendees: [{ type: Schema.Types.ObjectId, ref: "User" }],\n  },\n  { timestamps: true }\n);\nexport const Event = mongoose.model("Event", EventSchema);` });
     const f = Object.fromEntries(m.entities[0].fields.map((x) => [x.name, x.type]));
@@ -113,6 +157,28 @@ describe("security", () => {
     expect(titles).toContain("Environment file committed to the repository");
     expect(findings.filter((f) => f.file === ".env.example")).toEqual([]);
     expect(titles).toContain("CORS allows every website");
+  });
+  test("committed .env files are judged by what's inside", () => {
+    const realKey = "sk-proj-" + "Ab3dE5gH7jK9mN1pQ3sT5vX7zB9dF1hJ";
+    const scan = (env: string) => securityScan([".env", ".gitignore"], { ".env": env, ".gitignore": "node_modules" }, new Set()).findings.find((f) => f.file === ".env")!;
+    expect(scan("SECRET_KEY=changethis\nPOSTGRES_PASSWORD=changethis\nDATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD}@localhost:5432/app\nAPI_KEY=\n").severity).toBe("low");
+    const bad = scan(`OPENAI_API_KEY=${realKey}\nPORT=3000`);
+    expect(bad.severity).toBe("high");
+    expect(bad.detail).toContain("OPENAI_API_KEY");
+    expect(JSON.stringify(bad)).not.toContain(realKey.slice(8));
+  });
+  test("browser-public Firebase keys are low severity with a lesson", () => {
+    const k = "AIza" + "SyB1x2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q";
+    const pub = securityScan([], { ".env.production": `VITE_APP_FIREBASE_CONFIG='{"apiKey":"${k}","authDomain":"x.firebaseapp.com"}'` }, new Set()).findings;
+    expect(pub.find((f) => f.title.includes("Google"))?.severity).toBe("low");
+    const server = securityScan([], { "server/maps.py": `MAPS_KEY = "${k}"` }, new Set()).findings;
+    expect(server.find((f) => f.title.includes("Google"))?.severity).toBe("high");
+  });
+  test("local development database URLs are not leaks", () => {
+    const { findings } = securityScan([".gitignore"], { ".env.example": 'DATABASE_URL="mysql://root:root@localhost:3306/taxonomy"', "docker.ts": 'const u = "postgres://app:s3cretpw@db:5432/app"', ".gitignore": ".env" }, new Set());
+    expect(findings.filter((f) => f.title.includes("database"))).toEqual([]);
+    const real = securityScan([".gitignore"], { "db.ts": 'const u = "postgres://app:Xk29fjQp1@prod-db.abc123.eu-west-1.rds.amazonaws.com:5432/app"', ".gitignore": ".env" }, new Set());
+    expect(real.findings.some((f) => f.title.includes("database"))).toBe(true);
   });
   test("hard-coded fallbacks for secrets are reported", () => {
     const { findings } = securityScan([".gitignore"], {
@@ -183,6 +249,10 @@ describe("AI plumbing", () => {
     expect(ctx.startsWith("<repository>")).toBe(true);
     const r = retrieve("how does login with jwt work", facts, files, 14_000);
     expect(r.used[0]).toBe("src/auth.ts");
+    const f2 = { ...fakeFacts(["src/app/api/chat/route.ts", "src/lib/util.ts"]), stack: [{ id: "anthropic", name: "Anthropic API (Claude)", category: "AI / ML" as const, what: "", evidence: ["package.json"] }],
+      routes: [{ method: "POST", path: "/api/chat", file: "src/app/api/chat/route.ts", kind: "api" as const }] };
+    const r2 = retrieve("Which routes call Claude?", f2, { "src/app/api/chat/route.ts": 'import Anthropic from "@anthropic-ai/sdk";\nexport async function POST() {}', "src/lib/util.ts": "export const x = 1;" }, 14_000);
+    expect(r2.used[0]).toBe("src/app/api/chat/route.ts");
   });
   test("Anthropic request: model, fallbacks, structured output, key never echoed", async () => {
     let sent: { url: string; headers: Headers; body: Record<string, unknown> } | null = null;
