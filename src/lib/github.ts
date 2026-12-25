@@ -1,0 +1,214 @@
+/**
+ * Reading a public GitHub repository, safely.
+ *
+ * Security notes (these are also what Blueprint teaches):
+ * - We never fetch a URL the visitor typed. We parse it into an owner and a repo name, check both
+ *   against GitHub's own naming rules, and only ever call two fixed hosts: api.github.com and
+ *   raw.githubusercontent.com. That rules out server-side request forgery (SSRF).
+ * - If the server has a GITHUB_TOKEN, that token might be able to see private repos. We refuse any
+ *   repo that GitHub marks private, so a visitor can never read the token owner's private code.
+ * - Every download has a size cap, so a huge repo cannot exhaust memory.
+ */
+
+export class RepoError extends Error {
+  constructor(message: string, public status = 400) {
+    super(message);
+  }
+}
+
+const OWNER_RE = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
+const REPO_RE = /^[A-Za-z0-9._-]{1,100}$/;
+
+export function validName(owner: string, repo: string): boolean {
+  return OWNER_RE.test(owner) && REPO_RE.test(repo) && repo !== "." && repo !== "..";
+}
+
+/** Accepts "owner/repo", "github.com/owner/repo", full URLs (with /tree/..., .git, etc.). */
+export function parseRepoInput(input: string): { owner: string; repo: string } {
+  const text = (input || "").trim();
+  if (text.length > 300) throw new RepoError("That link is too long.");
+  let path = text;
+  const m = text.match(/^(?:https?:\/\/)?(?:www\.)?github\.com\/(.+)$/i);
+  if (m) path = m[1];
+  else if (/^[a-z]+:\/\//i.test(text) || text.includes("@")) {
+    throw new RepoError("Paste a github.com link, like https://github.com/owner/repo.");
+  }
+  const [owner, rawRepo] = path.split(/[/?#]/).filter(Boolean);
+  const repo = (rawRepo || "").replace(/\.git$/i, "");
+  if (!owner || !repo || !validName(owner, repo)) {
+    throw new RepoError("That doesn't look like a GitHub repository (expected owner/repo).");
+  }
+  return { owner, repo };
+}
+
+export type TreeEntry = { path: string; size: number };
+
+export type RepoMeta = {
+  owner: string;
+  name: string;
+  fullName: string;
+  description: string | null;
+  homepage: string | null;
+  stars: number;
+  forks: number;
+  license: string | null;
+  topics: string[];
+  defaultBranch: string;
+  sha: string;
+  sizeKB: number;
+  pushedAt: string | null;
+  url: string;
+};
+
+export type Snapshot = {
+  meta: RepoMeta;
+  languages: Record<string, number>;
+  tree: TreeEntry[];
+  truncated: boolean;
+  files: Record<string, string>; // path -> text content (only the files we chose to read)
+  commits: { sha: string; message: string; date: string }[];
+};
+
+const API = "https://api.github.com";
+const RAW = "https://raw.githubusercontent.com";
+
+function headers(): HeadersInit {
+  const h: Record<string, string> = {
+    Accept: "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28",
+    "User-Agent": "blueprint-repo-explainer",
+  };
+  if (process.env.GITHUB_TOKEN) h.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
+  return h;
+}
+
+async function gh<T>(path: string): Promise<T> {
+  const res = await fetch(API + path, { headers: headers(), cache: "no-store", signal: AbortSignal.timeout(15000) });
+  if (res.status === 404) throw new RepoError("Repository not found. Is it public, and is the name right?", 404);
+  if (res.status === 403 || res.status === 429) {
+    throw new RepoError("GitHub is rate-limiting this server right now. Try again in a few minutes.", 429);
+  }
+  if (!res.ok) throw new RepoError(`GitHub answered ${res.status}.`, 502);
+  return (await res.json()) as T;
+}
+
+// ---- which files are worth reading ---------------------------------------------------------------
+
+const SKIP_DIR = /(^|\/)(node_modules|vendor|dist|build|out|\.next|\.nuxt|coverage|__pycache__|\.venv|venv|env|target|\.git|\.idea|\.vscode|bower_components|Pods|\.dart_tool|\.gradle|site-packages|public\/static)(\/|$)/;
+const BINARY = /\.(png|jpe?g|gif|webp|ico|svg|bmp|tiff?|pdf|zip|gz|tgz|rar|7z|jar|war|exe|dll|so|dylib|bin|wasm|mp[34]|wav|ogg|mov|avi|woff2?|ttf|otf|eot|pt|pth|onnx|h5|ckpt|safetensors|pkl|npy|npz|parquet|db|sqlite3?|lock)$/i;
+const LOCKFILE = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|poetry\.lock|Pipfile\.lock|Cargo\.lock|composer\.lock|Gemfile\.lock|go\.sum|bun\.lockb?)$/;
+
+export function isReadable(e: TreeEntry): boolean {
+  return !SKIP_DIR.test(e.path) && !BINARY.test(e.path) && !LOCKFILE.test(e.path) && !/\.min\.(js|css)$/.test(e.path)
+    && e.size > 0 && e.size <= 100_000;
+}
+
+/** Higher score = read first. Exported for tests. */
+export function fileScore(path: string): number {
+  const p = path.toLowerCase();
+  const name = p.split("/").pop() || "";
+  const depth = p.split("/").length - 1;
+  let s = 0;
+  if (/^readme(\.|$)/.test(name)) s += depth === 0 ? 100 : 30;
+  if (/^(package\.json|requirements[\w-]*\.txt|pyproject\.toml|pipfile|go\.mod|cargo\.toml|gemfile|composer\.json|pubspec\.yaml|pom\.xml|build\.gradle(\.kts)?|setup\.py|setup\.cfg)$/.test(name)) s += 90;
+  if (/^(dockerfile|docker-compose\.ya?ml|compose\.ya?ml|vercel\.json|netlify\.toml|fly\.toml|render\.yaml|procfile|app\.json|serverless\.ya?ml)$/.test(name)) s += 70;
+  if (/\.github\/workflows\//.test(p)) s += 40;
+  if (/schema\.prisma$|\.sql$|(^|\/)migrations?\//.test(p)) s += 75;
+  if (/(^|\/)(models?|entities|schemas?|db|database)(\.\w+$|\/)/.test(p)) s += 60;
+  if (/(^|\/)(drizzle|typeorm|sequelize|mongoose|knexfile)/.test(p)) s += 55;
+  if (/(^|\/)(routes?|router|controllers?|api|handlers?|views|endpoints|urls)(\.\w+$|\/)/.test(p)) s += 55;
+  if (/(^|\/)(app|main|server|index|manage|wsgi|asgi|cli|__main__|bot)\.(py|ts|js|go|rs|mjs|cjs)$/.test(p)) s += 50;
+  if (/(^|\/)(middleware|proxy|auth|security|config|settings)\.\w+$/.test(p)) s += 50;
+  if (/(^|\/)app\/.*(page|layout|route)\.(t|j)sx?$/.test(p)) s += 45;
+  if (/(^|\/)pages\/.*\.(t|j)sx?$/.test(p)) s += 35;
+  if (/(^|\/)(next|vite|nuxt|svelte|astro|tailwind|webpack|tsconfig|angular)\.?config\.\w+$|tsconfig\.json$/.test(p)) s += 30;
+  if (/\.env\.(example|sample|template)$|(^|\/)env\.example$/.test(p)) s += 45;
+  if (/(^|\/)(services?|lib|utils?|core|store|stores|hooks|context)(\/|\.)/.test(p)) s += 20;
+  if (/(^|\/)(components?|screens?|widgets?)\//.test(p)) s += 15;
+  if (/(^|\/)(tests?|__tests__|spec)\/|\.(test|spec)\./.test(p)) s -= 15;
+  if (/\.(md|txt|rst)$/.test(name) && !/^readme/.test(name)) s -= 10;
+  if (/\.(json|ya?ml|toml)$/.test(name) && s < 20) s -= 5;
+  if (/\.(ipynb|csv|tsv|xml|log|map)$/.test(name)) s -= 40;
+  s -= depth * 3;
+  return s;
+}
+
+const MAX_FILES = 120;
+const MAX_BYTES = 1_200_000;
+
+export function chooseFiles(tree: TreeEntry[]): string[] {
+  const picked: string[] = [];
+  let bytes = 0;
+  for (const e of tree.filter(isReadable).sort((a, b) => fileScore(b.path) - fileScore(a.path) || a.path.localeCompare(b.path))) {
+    if (picked.length >= MAX_FILES) break;
+    if (fileScore(e.path) < 0 && picked.length >= 40) break;
+    if (bytes + e.size > MAX_BYTES) continue;
+    picked.push(e.path);
+    bytes += e.size;
+  }
+  return picked;
+}
+
+function rawUrl(owner: string, repo: string, sha: string, path: string) {
+  return `${RAW}/${owner}/${repo}/${sha}/${path.split("/").map(encodeURIComponent).join("/")}`;
+}
+
+async function readFiles(meta: RepoMeta, paths: string[]): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  let i = 0;
+  async function worker() {
+    while (i < paths.length) {
+      const path = paths[i++];
+      try {
+        const res = await fetch(rawUrl(meta.owner, meta.name, meta.sha, path), {
+          cache: "no-store", signal: AbortSignal.timeout(15000),
+        });
+        if (!res.ok) continue;
+        const text = await res.text();
+        if (text.length <= 150_000 && !text.includes("\u0000")) out[path] = text;
+      } catch {
+        // one unreadable file should not fail the whole analysis
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: 8 }, worker));
+  return out;
+}
+
+type GhRepo = {
+  private: boolean; full_name: string; name: string; owner: { login: string }; description: string | null;
+  homepage: string | null; stargazers_count: number; forks_count: number; license: { spdx_id?: string; name?: string } | null;
+  topics?: string[]; default_branch: string; size: number; pushed_at: string | null; html_url: string;
+};
+
+export async function fetchSnapshot(owner: string, repo: string): Promise<Snapshot> {
+  if (!validName(owner, repo)) throw new RepoError("Invalid repository name.");
+  const r = await gh<GhRepo>(`/repos/${owner}/${repo}`);
+  if (r.private) throw new RepoError("Repository not found. Is it public, and is the name right?", 404);
+  const branch = await gh<{ commit: { sha: string } }>(`/repos/${owner}/${repo}/branches/${encodeURIComponent(r.default_branch)}`);
+  const meta: RepoMeta = {
+    owner: r.owner.login, name: r.name, fullName: r.full_name, description: r.description,
+    homepage: r.homepage && /^https?:\/\//.test(r.homepage) ? r.homepage : null,
+    stars: r.stargazers_count, forks: r.forks_count,
+    license: r.license?.spdx_id && r.license.spdx_id !== "NOASSERTION" ? r.license.spdx_id : r.license?.name ?? null,
+    topics: (r.topics || []).slice(0, 20), defaultBranch: r.default_branch, sha: branch.commit.sha,
+    sizeKB: r.size, pushedAt: r.pushed_at, url: r.html_url,
+  };
+  const [languages, treeRes, commits] = await Promise.all([
+    gh<Record<string, number>>(`/repos/${owner}/${repo}/languages`),
+    gh<{ tree: { path: string; type: string; size?: number }[]; truncated: boolean }>(
+      `/repos/${owner}/${repo}/git/trees/${meta.sha}?recursive=1`),
+    gh<{ sha: string; commit: { message: string; author: { date: string } | null } }[]>(
+      `/repos/${owner}/${repo}/commits?per_page=40&sha=${meta.sha}`).catch(() => []),
+  ]);
+  const tree = treeRes.tree.filter((t) => t.type === "blob").slice(0, 50_000)
+    .map((t) => ({ path: t.path, size: t.size ?? 0 }));
+  const files = await readFiles(meta, chooseFiles(tree));
+  return {
+    meta, languages, tree, truncated: treeRes.truncated, files,
+    commits: commits.map((c) => ({
+      sha: c.sha.slice(0, 7), message: c.commit.message.split("\n").slice(0, 6).join("\n").slice(0, 400),
+      date: c.commit.author?.date ?? "",
+    })),
+  };
+}
