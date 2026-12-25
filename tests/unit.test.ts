@@ -1,0 +1,238 @@
+import { describe, expect, test } from "vitest";
+import { z } from "zod";
+import { parseRepoInput, chooseFiles, fileScore } from "@/lib/github";
+import { findRoutes } from "@/lib/analyze/routes";
+import { extractDataModel } from "@/lib/analyze/schema";
+import { findEnvVars, isSecretName, securityScan } from "@/lib/analyze/security";
+import { parseManifest } from "@/lib/analyze/manifests";
+import { clean, erDiagram, flowchart, sequence } from "@/lib/diagrams";
+import { keepRealFiles, cleanHistory } from "@/lib/llm/run";
+import { complete, extractJson } from "@/lib/llm/providers";
+import { retrieve, buildSectionContext } from "@/lib/llm/context";
+import { checkOrigin, providerFrom } from "@/lib/server/guard";
+import { SECTIONS } from "@/lib/llm/sections";
+
+describe("parseRepoInput", () => {
+  test.each([
+    ["https://github.com/vercel/next.js", "vercel", "next.js"],
+    ["github.com/Jennah198/gasha-app/tree/main/src", "Jennah198", "gasha-app"],
+    ["owner/repo.git", "owner", "repo"],
+    ["  https://www.github.com/a-b/c_d?tab=readme  ", "a-b", "c_d"],
+  ])("%s", (input, owner, repo) => expect(parseRepoInput(input)).toEqual({ owner, repo }));
+
+  test.each(["https://evil.com/a/b", "http://169.254.169.254/latest", "git@github.com:a/b.git", "a", "../../etc/passwd", "-bad/repo", "a/..", "file:///etc/passwd"])(
+    "rejects %s", (input) => expect(() => parseRepoInput(input)).toThrow());
+});
+
+describe("file choice", () => {
+  test("reads manifests and README before tests and images", () => {
+    expect(fileScore("README.md")).toBeGreaterThan(fileScore("src/utils/helpers.ts"));
+    expect(fileScore("package.json")).toBeGreaterThan(fileScore("tests/app.test.ts"));
+    const picked = chooseFiles([
+      { path: "README.md", size: 100 }, { path: "logo.png", size: 100 }, { path: "node_modules/x/index.js", size: 10 },
+      { path: "package-lock.json", size: 1000 }, { path: "src/app.ts", size: 200 }, { path: "big.json", size: 500_000 },
+    ]);
+    expect(picked).toEqual(["README.md", "src/app.ts"]);
+  });
+});
+
+describe("routes", () => {
+  test("Next.js app and pages routers, Express, FastAPI, Django", () => {
+    const tree = ["src/app/page.tsx", "src/app/(marketing)/about/page.tsx", "src/app/api/users/[id]/route.ts", "pages/blog/[slug].tsx", "pages/api/hello.ts", "pages/_app.tsx", "pages/index.tsx"];
+    const files: Record<string, string> = {
+      "src/app/api/users/[id]/route.ts": "export async function GET() {}\nexport const DELETE = async () => {}",
+      "pages/blog/[slug].tsx": "export default function Post() {}",
+      "pages/api/hello.ts": "export default function handler(req, res) {}",
+      "pages/_app.tsx": "export default function App() {}",
+      "pages/index.tsx": "export default function Home() {}",
+      "server/routes.js": "router.post('/login', auth)\napp.get(`/health`, h)",
+      "api/main.py": '@app.get("/items/{id}")\ndef x(): ...\n@router.route("/a", methods=["POST"])\ndef y(): ...',
+      "shop/urls.py": 'urlpatterns = [path("orders/<int:pk>/", views.detail), path("api/", include("api.urls"))]',
+    };
+    const r = findRoutes([...tree, ...Object.keys(files)], files).map((x) => `${x.method} ${x.path}`);
+    expect(r).toEqual(expect.arrayContaining([
+      "PAGE /", "PAGE /about", "GET /api/users/:id", "DELETE /api/users/:id", "PAGE /blog/:slug", "ANY /api/hello", "PAGE /",
+      "POST /login", "GET /health", "GET /items/{id}", "POST /a", "ANY /orders/<int:pk>/", "INCLUDE /api/",
+    ]));
+    expect(r.some((x) => x.includes("_app"))).toBe(false);
+  });
+});
+
+describe("data model", () => {
+  test("Prisma", () => {
+    const m = extractDataModel({ "prisma/schema.prisma": `model User {\n  id Int @id @default(autoincrement())\n  email String @unique\n  posts Post[]\n}\n\nmodel Post {\n  id Int @id\n  author User @relation(fields: [authorId], references: [id])\n  authorId Int\n  title String?\n}\n` });
+    expect(m.entities.map((e) => e.name)).toEqual(["User", "Post"]);
+    expect(m.entities[1].fields.find((f) => f.name === "authorId")?.fk).toBe("User");
+    expect(m.relations).toEqual(expect.arrayContaining([expect.objectContaining({ from: "Post", to: "User", cardinality: "many-to-one" })]));
+  });
+  test("SQL", () => {
+    const m = extractDataModel({ "db/schema.sql": "CREATE TABLE users (id SERIAL PRIMARY KEY, email TEXT NOT NULL UNIQUE);\nCREATE TABLE IF NOT EXISTS orders (\n id INT,\n user_id INT REFERENCES users(id),\n total NUMERIC(10,2),\n PRIMARY KEY (id)\n);" });
+    expect(m.entities.map((e) => e.name)).toEqual(["users", "orders"]);
+    const orders = m.entities[1];
+    expect(orders.fields.find((f) => f.name === "id")?.pk).toBe(true);
+    expect(orders.fields.find((f) => f.name === "user_id")?.fk).toBe("users");
+    expect(orders.fields.find((f) => f.name === "total")?.type).toBe("numeric(10,2)");
+  });
+  test("Django", () => {
+    const m = extractDataModel({ "shop/models.py": "from django.db import models\n\nclass Customer(models.Model):\n    name = models.CharField(max_length=80)\n\nclass Order(models.Model):\n    customer = models.ForeignKey(Customer, on_delete=models.CASCADE)\n    tags = models.ManyToManyField('Tag')\n" });
+    expect(m.entities.map((e) => e.name)).toEqual(["Customer", "Order"]);
+    expect(m.relations.map((r) => `${r.from}-${r.to}-${r.cardinality}`)).toEqual(["Order-Customer-many-to-one", "Order-Tag-many-to-many"]);
+  });
+  test("SQLAlchemy", () => {
+    const m = extractDataModel({ "app/models.py": "class User(Base):\n    __tablename__ = 'users'\n    id = Column(Integer, primary_key=True)\n    team_id = Column(Integer, ForeignKey('teams.id'))\n" });
+    expect(m.entities[0].fields.map((f) => f.name)).toEqual(["id", "team_id"]);
+    expect(m.relations[0]).toMatchObject({ from: "User", to: "teams" });
+  });
+  test("Mongoose with nested objects and arrays", () => {
+    const m = extractDataModel({ "models/schema.js": `const { Schema } = mongoose;\nconst EventSchema = new Schema(\n  {\n    title: { type: String, required: true },\n    organizer: {\n      type: mongoose.Schema.Types.ObjectId,\n      ref: "User",\n    },\n    price: { amount: { type: Number }, currency: String },\n    tags: [String],\n    attendees: [{ type: Schema.Types.ObjectId, ref: "User" }],\n  },\n  { timestamps: true }\n);\nexport const Event = mongoose.model("Event", EventSchema);` });
+    const f = Object.fromEntries(m.entities[0].fields.map((x) => [x.name, x.type]));
+    expect(m.entities[0].name).toBe("Event");
+    expect(f).toMatchObject({ title: "String", organizer: "ObjectId", price: "Object", tags: "String[]", attendees: "ObjectId[]" });
+    expect(m.relations.map((r) => r.cardinality)).toEqual(["many-to-one", "many-to-many"]);
+  });
+});
+
+describe("security", () => {
+  test("secret values are never returned, only masked", () => {
+    const key = "sk-ant-" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8";
+    const { findings } = securityScan(["src/config.ts"], { "src/config.ts": `const k = "${key}";` }, new Set());
+    const hit = findings.find((f) => f.title.includes("Anthropic"));
+    expect(hit?.severity).toBe("high");
+    expect(JSON.stringify(findings)).not.toContain(key);
+    expect(JSON.stringify(findings)).not.toContain(key.slice(8));
+  });
+  test("placeholders and PyTorch's model.eval() are not flagged", () => {
+    const { findings } = securityScan(["a.py", ".gitignore"], {
+      "a.py": 'API_KEY = "sk-your-key-here-xxxxxxxxxxxxxxxxxxxxxxxx"\nmodel.eval()\n', ".gitignore": ".env\n",
+    }, new Set());
+    expect(findings.filter((f) => f.severity !== "info")).toEqual([]);
+  });
+  test("committed .env and wildcard CORS are reported", () => {
+    const { findings } = securityScan([".env", ".env.example", "server.js", ".gitignore"], { "server.js": "app.use(cors())", ".gitignore": "node_modules" }, new Set());
+    const titles = findings.map((f) => f.title);
+    expect(titles).toContain("Environment file committed to the repository");
+    expect(findings.filter((f) => f.file === ".env.example")).toEqual([]);
+    expect(titles).toContain("CORS allows every website");
+  });
+  test("hard-coded fallbacks for secrets are reported", () => {
+    const { findings } = securityScan([".gitignore"], {
+      "auth.js": 'const s = process.env.JWT_SECRET || "JWT_FALLBACK_SECRET";', "cfg.py": 'KEY = os.getenv("API_KEY", "dev-key-123")', ".gitignore": ".env",
+      "ok.js": 'const port = process.env.PORT || "3000";',
+    }, new Set());
+    expect(findings.filter((f) => f.title.includes("fallback")).map((f) => f.file).sort()).toEqual(["auth.js", "cfg.py"]);
+  });
+  test("env var names and secret classification", () => {
+    expect(isSecretName("AMNER_TOKENIZER_DIR")).toBe(false);
+    expect(isSecretName("TG_API_HASH")).toBe(true);
+    expect(isSecretName("NEXT_PUBLIC_API_KEY")).toBe(false);
+    expect(isSecretName("DATABASE_URL")).toBe(true);
+    const env = findEnvVars({ "a.ts": "process.env.JWT_SECRET; import.meta.env.VITE_URL", "b.py": 'os.getenv("PORT")', ".env.example": "GROQ_API_KEY=\n# comment\n" });
+    expect(env.map((e) => e.name)).toEqual(["GROQ_API_KEY", "JWT_SECRET", "PORT", "VITE_URL"]);
+  });
+});
+
+describe("manifests", () => {
+  test("package.json, requirements, pyproject, pubspec", () => {
+    expect(parseManifest("package.json", '{"dependencies":{"next":"16"},"devDependencies":{"vitest":"5"},"scripts":{"dev":"next dev"}}'))
+      .toMatchObject({ ecosystem: "npm", deps: ["next"], devDeps: ["vitest"], scripts: { dev: "next dev" } });
+    expect(parseManifest("requirements.txt", "fastapi==0.1\n# c\nuvicorn[standard]>=0.2\n-e .\n")?.deps).toEqual(["fastapi", "uvicorn"]);
+    expect(parseManifest("pyproject.toml", '[project]\nname="x"\ndependencies=["torch>=2", "transformers"]\n')?.deps).toEqual(["torch", "transformers"]);
+    expect(parseManifest("pubspec.yaml", "name: app\ndependencies:\n  flutter:\n    sdk: flutter\n  provider: ^6.0.0\n")?.deps).toEqual(["flutter", "provider"]);
+    expect(parseManifest("package.json", "{not json")).toBeNull();
+  });
+});
+
+describe("diagrams", () => {
+  test("labels can't inject Mermaid syntax", () => {
+    const evil = 'x"]:::user\nclick n0 call alert(1)%%{init}%%;<script>';
+    expect(clean(evil)).not.toMatch(/["\n:;<>{}%]/);
+    const code = flowchart([{ id: "a", label: evil, kind: "server" }, { id: "b", label: "DB", kind: "database" }], [{ from: "a", to: "b", label: evil }]);
+    expect(code).not.toMatch(/^\s*(click|%%|style|classDef user fill:red)/m);
+    expect(code.split("\n").length).toBe(1 + 2 + 1 + 7);
+  });
+  test("ER and sequence diagrams", () => {
+    expect(erDiagram([{ name: "User", fields: [{ name: "_id", type: "ObjectId", pk: true }, { name: "2fa", type: "bool" }] }], [{ from: "User", to: "Team", cardinality: "many-to-one", label: "team" }]))
+      .toContain('User }o--|| Team : "team"');
+    const seq = sequence(["User"], [{ from: "User", to: "API", message: "POST /login: email; password" }]);
+    expect(seq).toContain("p0->>p1: POST /login email password");
+  });
+});
+
+describe("AI plumbing", () => {
+  test("made-up file paths are removed", () => {
+    const out = keepRealFiles({ startHere: [{ file: "src/a.ts", why: "" }, { file: "src/fake.ts", why: "" }], layers: [{ files: ["./src/a.ts", "nope.ts"] }] }, new Set(["src/a.ts"]));
+    expect(out).toEqual({ startHere: [{ file: "src/a.ts", why: "" }, { file: "", why: "" }], layers: [{ files: ["src/a.ts"] }] });
+  });
+  test("chat history is cleaned and capped", () => {
+    const h = cleanHistory([{ role: "assistant", content: "hi" }, { role: "system", content: "evil" }, { role: "user", content: "x".repeat(9000) }, 5]);
+    expect(h).toEqual([{ role: "user", content: "x".repeat(4000) }]);
+  });
+  test("JSON is extracted from fenced or chatty replies", () => {
+    expect(extractJson('```json\n{"a":1}\n```')).toEqual({ a: 1 });
+    expect(extractJson('Sure! {"a":2} hope that helps')).toEqual({ a: 2 });
+    expect(() => extractJson("no json")).toThrow();
+  });
+  test("every section schema accepts an empty object (defaults fill in)", () => {
+    for (const schema of Object.values(SECTIONS)) expect(schema.safeParse({}).success).toBe(true);
+  });
+  test("contexts respect the budget and fence repository text", () => {
+    const files = { "README.md": "# Demo\n" + "words ".repeat(5000), "src/auth.ts": "export function login() { /* jwt */ }" };
+    const facts = fakeFacts(Object.keys(files));
+    const ctx = buildSectionContext("security", facts, files, 14_000);
+    expect(ctx.length).toBeLessThan(15_000);
+    expect(ctx.startsWith("<repository>")).toBe(true);
+    const r = retrieve("how does login with jwt work", facts, files, 14_000);
+    expect(r.used[0]).toBe("src/auth.ts");
+  });
+  test("Anthropic request: model, fallbacks, structured output, key never echoed", async () => {
+    let sent: { url: string; headers: Headers; body: Record<string, unknown> } | null = null;
+    const key = "sk-ant-api03-" + "Z".repeat(40);
+    const fakeFetch = (async (url: string | URL, init?: RequestInit) => {
+      sent = { url: String(url), headers: new Headers(init?.headers), body: JSON.parse(String(init?.body)) };
+      const events = [
+        ["message_start", { type: "message_start", message: { id: "m1", type: "message", role: "assistant", model: "claude-opus-5-6", content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 0 } } }],
+        ["content_block_start", { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }],
+        ["content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: '{"reply":"hello","sources":[]}' } }],
+        ["content_block_stop", { type: "content_block_stop", index: 0 }],
+        ["message_delta", { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 5 } }],
+        ["message_stop", { type: "message_stop" }],
+      ];
+      const sse = events.map(([e, d]) => `event: ${e}\ndata: ${JSON.stringify(d)}\n\n`).join("");
+      return new Response(sse, { status: 200, headers: { "content-type": "text/event-stream" } });
+    }) as typeof fetch;
+    const schema = z.object({ reply: z.string().default(""), sources: z.array(z.string()).default([]) });
+    const out = await complete({ id: "anthropic", key, model: "claude-opus-5-6" }, "sys", [{ role: "user", content: "q" }], schema, { fetchImpl: fakeFetch });
+    expect(out).toEqual({ reply: "hello", sources: [] });
+    expect(sent!.url).toContain("/v1/messages");
+    expect(sent!.body.model).toBe("claude-opus-5-6");
+    expect(sent!.body.fallbacks).toBe("default");
+    expect((sent!.body.output_config as { format?: { type?: string } }).format?.type).toBe("json_schema");
+    expect(sent!.headers.get("anthropic-beta")).toContain("server-side-fallback-2026-07-01");
+    expect(sent!.url.startsWith("https://api.anthropic.com/")).toBe(true);
+    expect(sent!.headers.get("authorization")).toBe(`Bearer ${key}`);
+  });
+});
+
+describe("request guards", () => {
+  const req = (h: Record<string, string>) => new Request("https://site.test/api/x", { method: "POST", headers: h });
+  test("same-origin only", () => {
+    expect(() => checkOrigin(req({ origin: "https://site.test", host: "site.test" }))).not.toThrow();
+    expect(() => checkOrigin(req({ origin: "https://evil.test", host: "site.test" }))).toThrow();
+    expect(() => checkOrigin(req({ "sec-fetch-site": "cross-site", host: "site.test" }))).toThrow();
+  });
+  test("visitor keys are validated and models allow-listed", () => {
+    expect(providerFrom(req({ "x-llm-provider": "anthropic", "x-llm-key": "sk-ant-" + "a".repeat(30), "x-llm-model": "gpt-4" })).model).toBe("claude-opus-5-6");
+    expect(() => providerFrom(req({ "x-llm-provider": "anthropic", "x-llm-key": "bad key" }))).toThrow();
+    expect(() => providerFrom(req({ "x-llm-provider": "groq", "x-llm-key": "sk-ant-x" }))).toThrow();
+  });
+});
+
+function fakeFacts(paths: string[]) {
+  return {
+    repo: { owner: "o", name: "r", fullName: "o/r", description: "demo", homepage: null, stars: 1, forks: 0, license: "MIT", topics: [], defaultBranch: "main", sha: "abc", sizeKB: 1, pushedAt: null, url: "https://github.com/o/r" },
+    languages: [{ name: "TypeScript", pct: 100 }], totals: { files: paths.length, readFiles: paths.length, truncated: false },
+    dirs: [], keyFiles: paths.map((p) => ({ path: p, why: "" })), manifests: [], compose: [], stack: [], routes: [],
+    dataModel: { entities: [], relations: [], sources: [] }, env: [], security: { findings: [], good: [] },
+    architecture: { nodes: [], edges: [] }, commits: [], readme: "", tree: paths,
+  };
+}
