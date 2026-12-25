@@ -1,36 +1,134 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Blueprint
 
-## Getting Started
+**See how any GitHub project is actually built.** Paste a public repository and Blueprint breaks it down into its building
+blocks: the stack, architecture, backend, frontend, schema, security and design decisions. It draws diagrams of how the parts
+relate, answers questions about the code, and helps you prepare to talk about a project in an interview.
 
-First, run the development server:
+Built for curious people who want to understand a codebase, and for anyone who has to explain a project they built
+(including with AI) and wants to really own it.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+## What it does
+
+| Tab | From the code (instant, free) | With AI (on demand) |
+|---|---|---|
+| Overview | Stack grouped by category, each with a plain explanation · languages · key files | What it is, the problem, how it works, why this stack, concepts, where to start reading |
+| Architecture | System diagram · folder map · Docker Compose services | Architectural style, components, a request traced as a sequence diagram, trade-offs |
+| Backend | Every detected route/endpoint · environment variables (secrets flagged) | Layers, what endpoints do, important logic, error handling, how to extend |
+| Frontend | Page routes | Screens, components, state, data fetching, styling |
+| Data | Entity-relationship diagram from Prisma, SQL, Django, SQLAlchemy/SQLModel or Mongoose | What each entity is for, record lifecycle, migrations |
+| Security | Checks for leaked secrets (masked), committed `.env` files, wildcard CORS, debug mode, string-built SQL, `eval`, hard-coded secret fallbacks, weak hashing… each with a short lesson | A security review with ranked risks, fixes and lessons |
+| Decisions | Commit history | Key decisions as lightweight ADRs: why, alternatives, trade-off, evidence |
+| Ask & re-derive | | Ask anything (answers cite files) · re-derive the design by answering a tutor's questions |
+| Interview prep | | 30-second pitch, likely questions with model answers, and a mock interviewer who scores you |
+
+Everything is labelled either **from the code** (computed, never invented) or **AI explanation** (check the linked files).
+There's also a guide at `/learn` on how to read a codebase and the security mindset.
+
+## How it works
+
+```
+Browser ──► Next.js (App Router) ──► GitHub API + raw.githubusercontent.com   (only these hosts)
+               │
+               ├─ static analysis (src/lib/analyze): manifests → stack, routes, schema, env, security, architecture graph
+               ├─ diagrams (src/lib/diagrams.ts): Mermaid generated from that data, labels sanitised
+               └─ AI (src/lib/llm): one section at a time, facts + relevant files only
+                     ├─ free allowance: Groq (gpt-oss-120b) with the site's key
+                     └─ bring your own key: Groq or Anthropic (Claude Opus 5.6 / Sonnet 5.6 / Haiku 5.5)
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+* **Facts first, AI second.** The analysis is deterministic, so it's fast, free and unlimited. AI only explains.
+* **Budget-aware.** Groq's free tier allows about 100 requests a day, so each section runs only when asked, sees a focused
+  context (around 14k characters), and the result is cached per commit SHA for 14 days. Popular repos cost nothing after the
+  first visitor. Anthropic keys get a much larger context.
+* **Grounded.** The model must return JSON of a known shape (validated with zod). File paths it mentions are checked against
+  the real tree and removed if they don't exist.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Security model
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Blueprint takes untrusted input from two directions: visitors and repository contents. Both are treated as hostile.
 
-## Learn More
+**Fetching**
+* Input is parsed into `owner/repo` and validated against GitHub's naming rules. The server only ever calls
+  `api.github.com` and `raw.githubusercontent.com`, so there's no SSRF.
+* Repositories GitHub marks private are refused, even if the server's token could read them.
+* Caps: 120 files, 1.2 MB total, 100 KB per file. Code is never executed.
 
-To learn more about Next.js, take a look at the following resources:
+**The API**
+* Same-origin only (`Origin` / `Sec-Fetch-Site` checks), request bodies capped, `Cache-Control: no-store`.
+* Rate limits per visitor and site-wide (in memory, or in Upstash Redis when configured).
+* Errors from unexpected failures are generic; details never leak.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+**Visitors' API keys**
+* Kept in the browser (sessionStorage by default, localStorage only if the visitor opts in).
+* Sent in a header per request and passed straight to the provider. Never stored, cached or logged, and scrubbed from errors.
+* Key format and model are validated against an allow-list. The Anthropic base URL is pinned so an environment variable can't
+  redirect keys elsewhere.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+**AI output and prompt injection**
+* Repository text is fenced in `<repository>` tags and the model is told it's data, never instructions. The model has no
+  tools, so injected text can at worst produce a wrong explanation.
+* AI Markdown is rendered without raw HTML (`react-markdown`, `skipHtml`), images are dropped, and only `http(s)` links work.
+* Diagrams are never written by the AI as Mermaid code. They are generated from structured data, every label is reduced to a
+  safe character set, and Mermaid runs with `securityLevel: "strict"`.
+* Secrets found in repositories are masked before they leave the server.
 
-## Deploy on Vercel
+**The browser**
+* A per-request nonce Content-Security-Policy (`script-src 'nonce-…' 'strict-dynamic'`, `object-src 'none'`,
+  `frame-ancestors 'none'`), plus `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, HSTS,
+  and `poweredByHeader: false`. API responses get `default-src 'none'`.
+* No analytics or third-party scripts.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Run it locally
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```bash
+npm install
+cp .env.example .env.local   # add GROQ_API_KEY and GITHUB_TOKEN
+npm run dev
+```
+
+Open http://localhost:3000. Without `GROQ_API_KEY`, the analysis still works and visitors can use their own keys.
+
+### Tests
+
+```bash
+npm test                     # unit tests: parsers, security scanner, diagrams, guards, AI plumbing (mocked)
+LIVE=1 GITHUB_TOKEN=… REPOS=owner/repo npx vitest run tests/smoke.live.test.ts --disableConsoleIntercept
+LIVE=1 GITHUB_TOKEN=… GROQ_API_KEY=… npx vitest run tests/ai.live.test.ts --disableConsoleIntercept
+```
+
+## Deploy to Vercel
+
+1. Import the repository in Vercel (framework: Next.js; no build settings needed).
+2. Add environment variables:
+   * `GROQ_API_KEY`: from https://console.groq.com/keys
+   * `GITHUB_TOKEN`: a **fine-grained** token with *Public repositories (read-only)* access only
+   * Optional, recommended for a public site: add an Upstash Redis integration (it sets `KV_REST_API_URL` /
+     `KV_REST_API_TOKEN`), so caches and rate limits are shared across instances
+3. Deploy. AI routes allow up to 120 seconds (`maxDuration`).
+
+Rate limits use the client IP from `x-forwarded-for`, which Vercel sets. On other hosts, make sure a trusted proxy sets it.
+
+## Project layout
+
+```
+src/
+  app/            pages (/, /r/[owner]/[repo], /learn, /about) and API routes (analyze, explain, chat, status)
+  proxy.ts        per-request CSP nonce
+  components/     Explorer, tabs, Mermaid, Markdown, settings
+  lib/github.ts   safe GitHub fetching and file selection
+  lib/analyze/    catalog, manifests, routes, schema, security, architecture
+  lib/diagrams.ts Mermaid generation with sanitised labels
+  lib/llm/        providers (Groq, Anthropic), section schemas, context building, chat
+  lib/server/     store (memory / Upstash), guards and rate limits, repo cache
+tests/            vitest unit and live tests
+```
+
+## Limits
+
+* Pattern-based checks can miss issues and occasionally flag harmless code. A clean result isn't an audit.
+* Very large repositories are sampled (the most informative ~120 files).
+* AI explanations can be wrong. That's why every one links to its sources.
+
+## License
+
+MIT
