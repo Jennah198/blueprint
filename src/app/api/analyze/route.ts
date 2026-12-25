@@ -1,0 +1,19 @@
+import { parseRepoInput } from "@/lib/github";
+import { checkOrigin, clientIp, errorResponse, limitAnalyze, readJson } from "@/lib/server/guard";
+import { loadFacts } from "@/lib/server/repo";
+
+export const maxDuration = 60;
+
+/** POST { repo: "owner/name" or a GitHub URL } -> the automatic analysis (no AI involved). */
+export async function POST(req: Request) {
+  try {
+    checkOrigin(req);
+    const body = await readJson<{ repo?: unknown }>(req, 2000);
+    const { owner, repo } = parseRepoInput(typeof body.repo === "string" ? body.repo : "");
+    const ip = clientIp(req);
+    const facts = await loadFacts(owner, repo, () => limitAnalyze(ip));
+    return Response.json({ facts }, { headers: { "Cache-Control": "no-store" } });
+  } catch (e) {
+    return errorResponse(e);
+  }
+}

@@ -1,0 +1,153 @@
+import Anthropic from "@anthropic-ai/sdk";
+import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
+import type { z } from "zod";
+
+/**
+ * Talking to language models.
+ *
+ * - "free": the site's own Groq key (GROQ_API_KEY), shared by all visitors within a daily allowance.
+ * - "groq": the visitor's own Groq key.
+ * - "anthropic": the visitor's own Anthropic key (Claude).
+ *
+ * A visitor's key is used for that one request and then dropped: it is never stored, cached or
+ * logged, and error messages are scrubbed so the key can't be echoed back.
+ */
+
+export type ProviderId = "free" | "groq" | "anthropic";
+export type Provider = { id: ProviderId; key: string; model: string };
+
+export const ANTHROPIC_MODELS = ["claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"] as const;
+export const GROQ_MODELS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"] as const;
+
+/** How much repository text to send, in characters. Groq's free tier allows ~8k tokens a minute. */
+export function contextBudget(p: Provider): number {
+  return p.id === "anthropic" ? 160_000 : 14_000;
+}
+
+export class LlmError extends Error {
+  constructor(message: string, public status = 502, public code: "busy" | "auth" | "quota" | "bad_output" | "refused" | "upstream" = "upstream") {
+    super(message);
+  }
+}
+
+export type ChatMessage = { role: "user" | "assistant"; content: string };
+
+function scrub(text: string, key: string) {
+  let out = String(text ?? "").slice(0, 300);
+  if (key) out = out.split(key).join("[key]");
+  return out.replace(/\b(sk-ant-|gsk_|sk-)[A-Za-z0-9_-]{8,}/g, "[key]");
+}
+
+/** Pull the first JSON object out of a model reply (some models wrap it in prose or fences). */
+export function extractJson(text: string): unknown {
+  const t = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "");
+  try { return JSON.parse(t); } catch { /* fall through */ }
+  const start = t.indexOf("{"), end = t.lastIndexOf("}");
+  if (start >= 0 && end > start) {
+    try { return JSON.parse(t.slice(start, end + 1)); } catch { /* fall through */ }
+  }
+  throw new LlmError("The AI answered in a format Blueprint couldn't read. Please try again.", 502, "bad_output");
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function groq<T>(p: Provider, system: string, messages: ChatMessage[], schema: z.ZodType<T>, maxTokens: number): Promise<T> {
+  const body = JSON.stringify({
+    model: p.model,
+    messages: [{ role: "system", content: system }, ...messages],
+    response_format: { type: "json_object" },
+    reasoning_effort: "low",
+    max_completion_tokens: maxTokens,
+    temperature: 0.3,
+  });
+  for (let attempt = 0; attempt < 3; attempt++) {
+    let res: Response;
+    try {
+      res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${p.key}`, "Content-Type": "application/json" },
+        body, cache: "no-store", signal: AbortSignal.timeout(90_000),
+      });
+    } catch {
+      throw new LlmError("Couldn't reach the AI provider. Please try again.", 502);
+    }
+    if (res.status === 429) {
+      const wait = Number(res.headers.get("retry-after")) || 8;
+      if (wait <= 20 && attempt < 2) { await sleep(wait * 1000 + 300); continue; }
+      throw new LlmError(p.id === "free"
+        ? "The free AI allowance is busy right now. Try again in a minute, or add your own free Groq key in Settings."
+        : "Your Groq key is rate-limited right now. Wait a minute and try again.", 429, "busy");
+    }
+    if (res.status === 401 || res.status === 403) {
+      throw new LlmError(p.id === "free" ? "The site's AI key isn't working. Add your own key in Settings." : "That Groq key was rejected. Check it in Settings.", 401, "auth");
+    }
+    const text = await res.text();
+    if (!res.ok) {
+      // Groq returns 400 json_validate_failed when the model's JSON was malformed: worth one retry
+      if (res.status === 400 && /json_validate_failed|failed_generation/.test(text) && attempt < 1) continue;
+      throw new LlmError(`The AI provider returned an error (${res.status}): ${scrub(text, p.key)}`, 502);
+    }
+    let content = "";
+    try {
+      const j = JSON.parse(text) as { choices?: { message?: { content?: string }; finish_reason?: string }[] };
+      content = j.choices?.[0]?.message?.content ?? "";
+      if (j.choices?.[0]?.finish_reason === "length" && attempt < 1) continue;
+    } catch {
+      throw new LlmError("Unexpected reply from the AI provider.", 502);
+    }
+    const parsed = schema.safeParse(extractJson(content));
+    if (parsed.success) return parsed.data;
+    if (attempt < 1) continue;
+    throw new LlmError("The AI answered in a format Blueprint couldn't read. Please try again.", 502, "bad_output");
+  }
+  throw new LlmError("The AI provider is busy. Please try again.", 429, "busy");
+}
+
+async function anthropic<T>(p: Provider, system: string, messages: ChatMessage[], schema: z.ZodType<T>, maxTokens: number, fetchImpl?: typeof fetch): Promise<T> {
+  // baseURL is pinned so an environment variable on the server can never send visitors' keys elsewhere.
+  const client = new Anthropic({ apiKey: p.key, baseURL: "https://api.anthropic.com", maxRetries: 2, timeout: 120_000, ...(fetchImpl ? { fetch: fetchImpl } : {}) });
+  const run = (structured: boolean) => client.beta.messages.stream({
+    model: p.model,
+    max_tokens: Math.max(maxTokens * 4, 16_000),
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    output_config: structured ? { effort: "medium", format: betaZodOutputFormat(schema) } : { effort: "medium" },
+    system,
+    messages,
+  }).finalMessage();
+  try {
+    let msg;
+    try {
+      msg = await run(true);
+    } catch (e) {
+      // If the API can't take this schema as a structured-output format, the prompt already describes
+      // the JSON shape: ask again without the format and validate the reply ourselves.
+      if (e instanceof Anthropic.BadRequestError && /schema|output_config|format/i.test(e.message)) msg = await run(false);
+      else throw e;
+    }
+    if (msg.stop_reason === "refusal") throw new LlmError("Claude declined to answer this request.", 422, "refused");
+    if (msg.stop_reason !== "end_turn") throw new LlmError(`Claude stopped early (${msg.stop_reason}). Please try again.`, 502, "bad_output");
+    const text = msg.content.map((b) => (b.type === "text" ? b.text : "")).join("");
+    const parsed = schema.safeParse(extractJson(text));
+    if (!parsed.success) throw new LlmError("Claude's answer didn't match the expected format. Please try again.", 502, "bad_output");
+    return parsed.data;
+  } catch (e) {
+    if (e instanceof LlmError) throw e;
+    if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) {
+      throw new LlmError("That Anthropic key was rejected. Check it in Settings.", 401, "auth");
+    }
+    if (e instanceof Anthropic.RateLimitError) throw new LlmError("Your Anthropic key is rate-limited. Wait a moment and try again.", 429, "busy");
+    if (e instanceof Anthropic.BadRequestError) {
+      const m = scrub(e.message, p.key);
+      if (/credit balance/i.test(m)) throw new LlmError("Your Anthropic account has no credits left.", 402, "quota");
+      throw new LlmError(`Anthropic rejected the request: ${m}`, 400);
+    }
+    if (e instanceof Anthropic.APIError) throw new LlmError(`Anthropic returned an error (${e.status ?? "?"}).`, 502);
+    throw new LlmError("Couldn't reach Anthropic. Please try again.", 502);
+  }
+}
+
+export async function complete<T>(p: Provider, system: string, messages: ChatMessage[], schema: z.ZodType<T>, opts: { maxTokens?: number; fetchImpl?: typeof fetch } = {}): Promise<T> {
+  const maxTokens = opts.maxTokens ?? 3000;
+  return p.id === "anthropic" ? anthropic(p, system, messages, schema, maxTokens, opts.fetchImpl) : groq(p, system, messages, schema, maxTokens);
+}

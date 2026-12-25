@@ -1,0 +1,30 @@
+import { validName } from "@/lib/github";
+import { chat, CHAT_MODES, cleanHistory, type ChatMode } from "@/lib/llm/run";
+import { checkOrigin, clientIp, errorResponse, HttpError, limitAnalyze, providerFrom, readJson, spendAi } from "@/lib/server/guard";
+import { loadRepo } from "@/lib/server/repo";
+
+export const maxDuration = 120;
+
+/** POST { owner, repo, mode: ask|rederive|interview, messages: [{role, content}] } -> { reply, sources, confidence } */
+export async function POST(req: Request) {
+  try {
+    checkOrigin(req);
+    const body = await readJson<{ owner?: unknown; repo?: unknown; mode?: unknown; messages?: unknown }>(req, 60_000);
+    const owner = String(body.owner ?? ""), repo = String(body.repo ?? "");
+    const mode = String(body.mode ?? "ask") as ChatMode;
+    if (!validName(owner, repo)) throw new HttpError("Invalid repository name.", 400);
+    if (!CHAT_MODES.includes(mode)) throw new HttpError("Unknown mode.", 400);
+    const history = cleanHistory(body.messages);
+    if (mode === "ask" && (!history.length || history[history.length - 1].role !== "user" || !history[history.length - 1].content.trim())) {
+      throw new HttpError("Ask a question first.", 400);
+    }
+    const provider = providerFrom(req);
+    const ip = clientIp(req);
+    const { facts, files } = await loadRepo(owner, repo, { onFetch: () => limitAnalyze(ip) });
+    await spendAi(provider, ip);
+    const out = await chat(mode, history, facts, files, provider);
+    return Response.json(out, { headers: { "Cache-Control": "no-store" } });
+  } catch (e) {
+    return errorResponse(e);
+  }
+}

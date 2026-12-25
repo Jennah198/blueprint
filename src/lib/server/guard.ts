@@ -1,0 +1,110 @@
+import "server-only";
+import { ANTHROPIC_MODELS, GROQ_MODELS, type Provider } from "../llm/providers";
+import { incr, peek } from "./store";
+
+/**
+ * Request checks shared by the API routes:
+ *  - same-origin only (stops other websites from spending this site's free AI allowance from their visitors' browsers)
+ *  - body size cap and JSON parsing
+ *  - per-visitor and site-wide limits
+ *  - choosing the AI provider from the visitor's settings
+ */
+
+export class HttpError extends Error {
+  constructor(message: string, public status: number, public code?: string) {
+    super(message);
+  }
+}
+
+export function clientIp(req: Request): string {
+  // Vercel and most proxies put the real client first in x-forwarded-for and overwrite what the client sent.
+  const fwd = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  return (fwd || req.headers.get("x-real-ip") || "local").slice(0, 64);
+}
+
+export function checkOrigin(req: Request) {
+  const origin = req.headers.get("origin");
+  const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host");
+  const fetchSite = req.headers.get("sec-fetch-site");
+  if (fetchSite && !["same-origin", "none"].includes(fetchSite)) throw new HttpError("Cross-site requests are not allowed.", 403);
+  if (origin) {
+    let ok = false;
+    try { ok = new URL(origin).host === host; } catch { ok = false; }
+    if (!ok) throw new HttpError("Cross-site requests are not allowed.", 403);
+  }
+}
+
+export async function readJson<T>(req: Request, maxBytes = 48_000): Promise<T> {
+  const len = Number(req.headers.get("content-length") ?? 0);
+  if (len > maxBytes) throw new HttpError("Request too large.", 413);
+  const text = await req.text();
+  if (text.length > maxBytes) throw new HttpError("Request too large.", 413);
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new HttpError("Invalid JSON.", 400);
+  }
+}
+
+const day = () => new Date().toISOString().slice(0, 10);
+const hour = () => new Date().toISOString().slice(0, 13);
+
+export const LIMITS = {
+  analyzePerHour: Number(process.env.ANALYZE_PER_HOUR ?? 30),
+  freeAiPerDay: Number(process.env.FREE_AI_PER_VISITOR_PER_DAY ?? 15),
+  freeAiSiteWide: Number(process.env.FREE_AI_SITE_PER_DAY ?? 90),
+  ownKeyPerHour: Number(process.env.OWN_KEY_PER_HOUR ?? 120),
+};
+
+export async function limitAnalyze(ip: string) {
+  const n = await incr(`rl:an:${ip}:${hour()}`, 3600);
+  if (n > LIMITS.analyzePerHour) throw new HttpError("You've analysed a lot of repositories this hour. Please wait a bit.", 429);
+}
+
+/** Checks (without spending) whether the free allowance has room. */
+export async function freeRoom(ip: string) {
+  const [mine, site] = await Promise.all([peek(`q:ip:${ip}:${day()}`), peek(`q:site:${day()}`)]);
+  return { mine, site, minePerDay: LIMITS.freeAiPerDay, sitePerDay: LIMITS.freeAiSiteWide };
+}
+
+export async function spendAi(p: Provider, ip: string) {
+  if (p.id !== "free") {
+    const n = await incr(`rl:own:${ip}:${hour()}`, 3600);
+    if (n > LIMITS.ownKeyPerHour) throw new HttpError("Too many requests this hour. Please slow down.", 429);
+    return;
+  }
+  const room = await freeRoom(ip);
+  if (room.site >= room.sitePerDay) {
+    throw new HttpError("Today's free AI allowance for the whole site is used up. Add your own key in Settings (a Groq key is free) or come back tomorrow.", 429, "quota");
+  }
+  if (room.mine >= room.minePerDay) {
+    throw new HttpError(`You've used today's ${room.minePerDay} free AI explanations. Add your own key in Settings (a Groq key is free) to keep going.`, 429, "quota");
+  }
+  await Promise.all([incr(`q:ip:${ip}:${day()}`, 90_000), incr(`q:site:${day()}`, 90_000)]);
+}
+
+export function providerFrom(req: Request): Provider {
+  const id = req.headers.get("x-llm-provider") ?? "free";
+  const key = (req.headers.get("x-llm-key") ?? "").trim();
+  const model = (req.headers.get("x-llm-model") ?? "").trim();
+  if (id === "anthropic") {
+    if (!/^sk-ant-[A-Za-z0-9_-]{20,300}$/.test(key)) throw new HttpError("That doesn't look like an Anthropic API key (it should start with sk-ant-).", 400);
+    return { id, key, model: (ANTHROPIC_MODELS as readonly string[]).includes(model) ? model : ANTHROPIC_MODELS[0] };
+  }
+  if (id === "groq") {
+    if (!/^gsk_[A-Za-z0-9]{20,200}$/.test(key)) throw new HttpError("That doesn't look like a Groq API key (it should start with gsk_).", 400);
+    return { id, key, model: (GROQ_MODELS as readonly string[]).includes(model) ? model : GROQ_MODELS[0] };
+  }
+  const siteKey = process.env.GROQ_API_KEY;
+  if (!siteKey) throw new HttpError("This site has no free AI key configured. Add your own key in Settings.", 503, "quota");
+  return { id: "free", key: siteKey, model: process.env.GROQ_MODEL || GROQ_MODELS[0] };
+}
+
+export function errorResponse(e: unknown): Response {
+  const status = e instanceof HttpError ? e.status : (e as { status?: number })?.status ?? 500;
+  const code = (e as { code?: string })?.code;
+  const known = e instanceof HttpError || (e instanceof Error && "status" in e);
+  const message = known ? (e as Error).message : "Something went wrong on our side. Please try again.";
+  if (!known) console.error("unexpected error:", e instanceof Error ? e.message : e);
+  return Response.json({ error: message, code }, { status: status >= 400 && status < 600 ? status : 500, headers: { "Cache-Control": "no-store" } });
+}
