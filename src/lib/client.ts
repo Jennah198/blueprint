@@ -1,0 +1,59 @@
+"use client";
+
+/** Browser-side helpers: settings storage and calling Blueprint's own API. */
+
+export type ProviderChoice = "free" | "groq" | "anthropic";
+export type Settings = { provider: ProviderChoice; key: string; model: string; remember: boolean };
+
+export const DEFAULT_SETTINGS: Settings = { provider: "free", key: "", model: "", remember: false };
+const STORE_KEY = "blueprint:settings";
+
+export function loadSettings(): Settings {
+  if (typeof window === "undefined") return DEFAULT_SETTINGS;
+  try {
+    const raw = window.localStorage.getItem(STORE_KEY) ?? window.sessionStorage.getItem(STORE_KEY);
+    if (!raw) return DEFAULT_SETTINGS;
+    const s = JSON.parse(raw) as Partial<Settings>;
+    const provider: ProviderChoice = s.provider === "groq" || s.provider === "anthropic" ? s.provider : "free";
+    return { provider, key: typeof s.key === "string" ? s.key : "", model: typeof s.model === "string" ? s.model : "", remember: !!s.remember };
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
+
+/** Keys live in this tab only (sessionStorage) unless the visitor ticks "remember on this device". */
+export function saveSettings(s: Settings) {
+  const text = JSON.stringify(s);
+  window.localStorage.removeItem(STORE_KEY);
+  window.sessionStorage.removeItem(STORE_KEY);
+  (s.remember ? window.localStorage : window.sessionStorage).setItem(STORE_KEY, text);
+}
+
+export class ApiError extends Error {
+  constructor(message: string, public status: number, public code?: string) {
+    super(message);
+  }
+}
+
+export async function api<T>(path: string, body: unknown, settings?: Settings, signal?: AbortSignal): Promise<T> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (settings && settings.provider !== "free" && settings.key) {
+    headers["x-llm-provider"] = settings.provider;
+    headers["x-llm-key"] = settings.key;
+    if (settings.model) headers["x-llm-model"] = settings.model;
+  }
+  let res: Response;
+  try {
+    res = await fetch(path, { method: "POST", headers, body: JSON.stringify(body), signal });
+  } catch (e) {
+    if ((e as Error).name === "AbortError") throw e;
+    throw new ApiError("Couldn't reach Blueprint. Check your connection and try again.", 0);
+  }
+  const data = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
+  if (!res.ok) throw new ApiError(data.error ?? `Request failed (${res.status}).`, res.status, data.code);
+  return data as T;
+}
+
+export function githubFile(owner: string, repo: string, sha: string, path: string) {
+  return `https://github.com/${owner}/${repo}/blob/${sha}/${path.split("/").map(encodeURIComponent).join("/")}`;
+}

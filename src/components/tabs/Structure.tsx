@@ -1,0 +1,263 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import type { Facts } from "@/lib/analyze";
+import { flowchart, sequence } from "@/lib/diagrams";
+import { AiBlock } from "../AiBlock";
+import { Markdown } from "../Markdown";
+import { Mermaid } from "../Mermaid";
+import { Badge, Empty, FileLink, Panel, SourceTag } from "../ui";
+
+export function OverviewTab({ facts }: { facts: Facts }) {
+  const groups = useMemo(() => {
+    const m = new Map<string, Facts["stack"]>();
+    for (const s of facts.stack) m.set(s.category, [...(m.get(s.category) ?? []), s]);
+    return [...m.entries()];
+  }, [facts.stack]);
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="min-w-0 space-y-6">
+        <AiBlock section="overview" auto intro="A plain-English explanation of what this project is, how it works and where to start reading.">
+          {(d) => (
+            <div className="space-y-5">
+              <Panel kicker="In a nutshell">
+                <p className="text-lg leading-relaxed">{d.summary}</p>
+                {(d.problem || d.audience) && (
+                  <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
+                    {d.problem && <div><dt className="text-faint">Problem it solves</dt><dd className="mt-1">{d.problem}</dd></div>}
+                    {d.audience && <div><dt className="text-faint">Who it&apos;s for</dt><dd className="mt-1">{d.audience}</dd></div>}
+                  </dl>
+                )}
+              </Panel>
+              {d.howItWorks.length > 0 && (
+                <Panel kicker="How it works">
+                  <ol className="space-y-2">
+                    {d.howItWorks.map((step, i) => (
+                      <li key={i} className="flex gap-3 text-sm leading-relaxed">
+                        <span className="mt-0.5 font-mono text-xs text-cyan">{String(i + 1).padStart(2, "0")}</span><span>{step}</span>
+                      </li>
+                    ))}
+                  </ol>
+                </Panel>
+              )}
+              {d.stackReasons.length > 0 && (
+                <Panel kicker="Why this stack">
+                  <ul className="divide-y divide-line">
+                    {d.stackReasons.map((s, i) => (
+                      <li key={i} className="py-3 first:pt-0 last:pb-0">
+                        <p className="text-sm"><strong>{s.tech}</strong> <span className="text-muted">— {s.role}</span></p>
+                        <p className="mt-1 text-sm text-muted">{s.why}</p>
+                      </li>
+                    ))}
+                  </ul>
+                </Panel>
+              )}
+              {d.keyConcepts.length > 0 && (
+                <Panel kicker="Concepts to know">
+                  <dl className="grid gap-4 sm:grid-cols-2">
+                    {d.keyConcepts.map((c, i) => (
+                      <div key={i}><dt className="text-sm font-medium text-cyan">{c.term}</dt><dd className="mt-1 text-sm text-muted">{c.explanation}</dd></div>
+                    ))}
+                  </dl>
+                </Panel>
+              )}
+              {d.startHere.filter((s) => s.file).length > 0 && (
+                <Panel kicker="Start reading here">
+                  <ol className="space-y-2">
+                    {d.startHere.filter((s) => s.file).map((s, i) => (
+                      <li key={i} className="text-sm"><FileLink path={s.file} /> <span className="text-muted">— {s.why}</span></li>
+                    ))}
+                  </ol>
+                </Panel>
+              )}
+            </div>
+          )}
+        </AiBlock>
+
+        <Panel kicker="Building blocks" title="Technology stack" right={<SourceTag kind="code" />}>
+          {groups.length ? (
+            <div className="space-y-5">
+              {groups.map(([cat, items]) => (
+                <div key={cat}>
+                  <h4 className="font-mono text-[0.7rem] uppercase tracking-wider text-faint">{cat}</h4>
+                  <ul className="mt-2 grid gap-2 sm:grid-cols-2">
+                    {items.map((s) => (
+                      <li key={s.id} className="rounded-lg border border-line bg-ink/40 p-3">
+                        <p className="text-sm font-medium">{s.name}</p>
+                        <p className="mt-1 text-xs leading-relaxed text-muted">{s.what}</p>
+                        {s.evidence[0] && <p className="mt-2 truncate text-[0.7rem] text-faint" title={s.evidence.join(", ")}>found in {s.evidence[0]}</p>}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          ) : <Empty>No dependency manifests were found, so the stack couldn&apos;t be detected automatically. The AI explanation reads the code directly.</Empty>}
+        </Panel>
+      </div>
+
+      <aside className="space-y-6">
+        <Panel kicker="Languages" right={<SourceTag kind="code" />}>
+          <div className="flex h-2 overflow-hidden rounded-full bg-line">
+            {facts.languages.slice(0, 6).map((l, i) => (
+              <span key={l.name} style={{ width: `${l.pct}%`, background: LANG_COLORS[i % LANG_COLORS.length] }} />
+            ))}
+          </div>
+          <ul className="mt-3 space-y-1 text-sm">
+            {facts.languages.slice(0, 6).map((l, i) => (
+              <li key={l.name} className="flex items-center gap-2">
+                <span className="h-2 w-2 rounded-full" style={{ background: LANG_COLORS[i % LANG_COLORS.length] }} />
+                {l.name}<span className="ml-auto font-mono text-xs text-muted">{l.pct}%</span>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+        <Panel kicker="Key files" right={<SourceTag kind="code" />}>
+          <ul className="space-y-2">
+            {facts.keyFiles.slice(0, 12).map((k) => (
+              <li key={k.path}><FileLink path={k.path} /><p className="text-xs text-faint">{k.why}</p></li>
+            ))}
+          </ul>
+        </Panel>
+        {facts.repo.homepage && /^https?:\/\//.test(facts.repo.homepage) && (
+          <Panel kicker="Live site">
+            <a href={facts.repo.homepage} target="_blank" rel="noopener noreferrer nofollow" className="break-all text-sm text-cyan hover:underline">{facts.repo.homepage}</a>
+          </Panel>
+        )}
+      </aside>
+    </div>
+  );
+}
+
+const LANG_COLORS = ["#5cc8ff", "#a99bff", "#5fe0b0", "#ffc861", "#ff7a90", "#93abc6"];
+
+export function ArchitectureTab({ facts }: { facts: Facts }) {
+  const code = useMemo(() => flowchart(facts.architecture.nodes, facts.architecture.edges), [facts.architecture]);
+  return (
+    <div className="space-y-6">
+      <div className="space-y-3">
+        <div className="flex items-center justify-between"><h2 className="text-lg font-semibold">How the parts connect</h2><SourceTag kind="code" /></div>
+        {facts.architecture.nodes.length > 1
+          ? <Mermaid code={code} title="System overview (from the code)" />
+          : <Empty>Not enough was detected to draw the system automatically. Try the AI explanation below.</Empty>}
+        <p className="text-xs text-faint">Drawn from the detected stack: frameworks, databases, external services and Docker Compose services.</p>
+      </div>
+
+      {facts.dirs.length > 0 && (
+        <Panel kicker="Folder map" title="What each folder is for" right={<SourceTag kind="code" />}>
+          <ul className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
+            {facts.dirs.slice(0, 24).map((d) => (
+              <li key={d.path} className="flex items-baseline gap-2 text-sm">
+                <span className="font-mono text-[0.8rem] text-cyan">{d.path}/</span>
+                <span className="truncate text-muted">{d.role}</span>
+                <span className="ml-auto shrink-0 font-mono text-[0.7rem] text-faint">{d.files}</span>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      )}
+
+      {facts.compose.length > 0 && (
+        <Panel kicker="Docker Compose" title="Services that run together" right={<SourceTag kind="code" />}>
+          <ul className="grid gap-2 sm:grid-cols-2">
+            {facts.compose.map((s) => (
+              <li key={s.name} className="rounded-lg border border-line bg-ink/40 p-3 text-sm">
+                <p className="font-medium">{s.name} {s.image && <span className="font-mono text-xs text-muted">{s.image}</span>}</p>
+                {s.ports.length > 0 && <p className="text-xs text-muted">ports {s.ports.join(", ")}</p>}
+                {s.dependsOn.length > 0 && <p className="text-xs text-muted">needs {s.dependsOn.join(", ")}</p>}
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      )}
+
+      <AiBlock section="architecture" intro="Name the architectural style, explain each component's job, draw a request flowing through the system, and list the trade-offs.">
+        {(d) => {
+          const ids = new Set(d.components.map((c) => c.id));
+          const graph = flowchart(
+            d.components.map((c) => ({ id: c.id, label: c.name, kind: c.kind })),
+            d.connections.filter((c) => ids.has(c.from) && ids.has(c.to)),
+          );
+          const flow = d.flow.steps.length ? sequence(d.flow.participants, d.flow.steps) : "";
+          return (
+            <div className="space-y-5">
+              <Panel kicker={d.style || "Architecture"}><Markdown text={d.explanation} /></Panel>
+              {d.components.length > 1 && <Mermaid code={graph} title="Components (AI)" />}
+              {flow && <Mermaid code={flow} title={d.flow.title || "A request, step by step"} />}
+              {d.components.length > 0 && (
+                <Panel kicker="Components">
+                  <ul className="divide-y divide-line">
+                    {d.components.map((c) => (
+                      <li key={c.id} className="py-3 first:pt-0 last:pb-0">
+                        <p className="text-sm"><strong>{c.name}</strong> {c.kind && <Badge>{c.kind}</Badge>}</p>
+                        <p className="mt-1 text-sm text-muted">{c.responsibility}</p>
+                        {c.files.length > 0 && <p className="mt-1 flex flex-wrap gap-x-3">{c.files.map((f) => <FileLink key={f} path={f} />)}</p>}
+                      </li>
+                    ))}
+                  </ul>
+                </Panel>
+              )}
+              {d.tradeoffs.length > 0 && (
+                <Panel kicker="Trade-offs"><ul className="list-disc space-y-1 pl-5 text-sm">{d.tradeoffs.map((t, i) => <li key={i}>{t}</li>)}</ul></Panel>
+              )}
+            </div>
+          );
+        }}
+      </AiBlock>
+    </div>
+  );
+}
+
+export function FilesTab({ facts }: { facts: Facts }) {
+  const [q, setQ] = useState("");
+  const shown = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    return (needle ? facts.tree.filter((p) => p.toLowerCase().includes(needle)) : facts.tree).slice(0, 400);
+  }, [q, facts.tree]);
+  return (
+    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <Panel kicker="All files" title={`${facts.totals.files.toLocaleString()} files${facts.totals.truncated ? " (GitHub truncated the list)" : ""}`}>
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter files…" aria-label="Filter files"
+          className="mb-3 w-full rounded-md border border-line bg-ink px-3 py-2 text-sm outline-none focus:border-cyan" />
+        <ul className="max-h-[60vh] space-y-0.5 overflow-y-auto">
+          {shown.map((p) => <li key={p}><FileLink path={p} /></li>)}
+        </ul>
+        {shown.length === 400 && <p className="mt-2 text-xs text-faint">Showing the first 400 matches.</p>}
+      </Panel>
+      <div className="space-y-6">
+        {facts.manifests.length > 0 && (
+          <Panel kicker="Manifests" right={<SourceTag kind="code" />}>
+            <ul className="space-y-3">
+              {facts.manifests.map((m) => (
+                <li key={m.path} className="text-sm">
+                  <FileLink path={m.path} />
+                  <p className="text-xs text-muted">{m.deps.length} dependencies{m.devDeps.length ? `, ${m.devDeps.length} dev` : ""}</p>
+                  {Object.keys(m.scripts).length > 0 && (
+                    <ul className="mt-1 space-y-0.5">
+                      {Object.entries(m.scripts).slice(0, 8).map(([k, v]) => (
+                        <li key={k} className="truncate font-mono text-[0.7rem] text-faint" title={v}><span className="text-chalk">{k}</span>: {v}</li>
+                      ))}
+                    </ul>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </Panel>
+        )}
+        {facts.commits.length > 0 && (
+          <Panel kicker="Recent history">
+            <ul className="space-y-2">
+              {facts.commits.slice(0, 15).map((c) => (
+                <li key={c.sha} className="text-sm">
+                  <p className="line-clamp-2">{c.message}</p>
+                  <p className="font-mono text-[0.7rem] text-faint">{c.sha.slice(0, 7)} · {c.date.slice(0, 10)}</p>
+                </li>
+              ))}
+            </ul>
+          </Panel>
+        )}
+      </div>
+    </div>
+  );
+}

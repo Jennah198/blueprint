@@ -1,26 +1,79 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, "SFMono-Regular", Menlo, monospace;
+
+  --color-ink: #06111f;          /* page background */
+  --color-paper: #0b1b30;        /* panels */
+  --color-paper-2: #0f2440;      /* raised panels */
+  --color-line: #1d3b5f;         /* borders, grid */
+  --color-line-strong: #2b5682;
+  --color-chalk: #e6f0fb;        /* main text */
+  --color-muted: #93abc6;        /* secondary text */
+  --color-faint: #5f7a99;
+  --color-cyan: #5cc8ff;         /* accent */
+  --color-cyan-deep: #1f8fd1;
+  --color-amber: #ffc861;
+  --color-rose: #ff7a90;
+  --color-mint: #5fe0b0;
+  --color-violet: #a99bff;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  color-scheme: dark;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background-color: var(--color-ink);
+  color: var(--color-chalk);
+  /* faint blueprint grid */
+  background-image:
+    linear-gradient(rgba(92, 200, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(92, 200, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(rgba(92, 200, 255, 0.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(92, 200, 255, 0.025) 1px, transparent 1px);
+  background-size: 96px 96px, 96px 96px, 24px 24px, 24px 24px;
+  background-attachment: fixed;
+}
+
+::selection {
+  background: rgba(92, 200, 255, 0.3);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-cyan);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* Markdown written by the AI */
+.prose-bp { line-height: 1.7; color: var(--color-chalk); }
+.prose-bp > * + * { margin-top: 0.8em; }
+.prose-bp h1, .prose-bp h2, .prose-bp h3 { font-weight: 600; margin-top: 1.2em; line-height: 1.3; }
+.prose-bp h1 { font-size: 1.25rem; } .prose-bp h2 { font-size: 1.12rem; } .prose-bp h3 { font-size: 1rem; color: var(--color-cyan); }
+.prose-bp ul { list-style: disc; padding-left: 1.3em; } .prose-bp ol { list-style: decimal; padding-left: 1.4em; }
+.prose-bp li + li { margin-top: 0.3em; }
+.prose-bp a { color: var(--color-cyan); text-decoration: underline; text-underline-offset: 3px; }
+.prose-bp strong { color: #fff; font-weight: 600; }
+.prose-bp code { font-family: var(--font-mono); font-size: 0.86em; background: rgba(92, 200, 255, 0.1); padding: 0.1em 0.35em; border-radius: 4px; }
+.prose-bp pre { background: #050d18; border: 1px solid var(--color-line); border-radius: 8px; padding: 0.9em 1em; overflow-x: auto; }
+.prose-bp pre code { background: none; padding: 0; font-size: 0.82rem; line-height: 1.6; }
+.prose-bp blockquote { border-left: 3px solid var(--color-line-strong); padding-left: 0.9em; color: var(--color-muted); }
+.prose-bp table { width: 100%; border-collapse: collapse; font-size: 0.9em; }
+.prose-bp th, .prose-bp td { border: 1px solid var(--color-line); padding: 0.4em 0.6em; text-align: left; }
+
+/* Mermaid output */
+.diagram svg { max-width: 100%; height: auto; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+
+/* Mermaid 13 reads --mermaid-* variables; keep ER table stripes dark so the light text stays readable */
+.diagram {
+  --mermaid-rowOdd: #0b1b30;
+  --mermaid-rowEven: #10284a;
+  --mermaid-erRowOddTextColor: #e6f0fb;
+  --mermaid-erRowEvenTextColor: #e6f0fb;
 }
