@@ -187,3 +187,34 @@ export async function top(key: string, n: number): Promise<{ member: string; sco
   } catch { /* fall back to memory */ }
   return [...(zsets.get(key) ?? new Map<string, number>())].sort((a, b) => b[1] - a[1]).slice(0, n).map(([member, score]) => ({ member, score }));
 }
+
+// ---- locks and refunds ------------------------------------------------------------------------------
+const gl = globalThis as unknown as { __blueprintLocks?: Map<string, number> };
+const locks = (gl.__blueprintLocks ??= new Map<string, number>());
+
+/** Takes a short-lived lock; false if someone else holds it. Used so one AI answer is written once. */
+export async function claim(key: string, ttlSeconds: number): Promise<boolean> {
+  try {
+    if (sharedStore) return (await redis(["SET", key, "1", "NX", "EX", ttlSeconds])) === "OK";
+  } catch { /* fall back to memory */ }
+  const now = Date.now();
+  if ((locks.get(key) ?? 0) > now) return false;
+  locks.set(key, now + ttlSeconds * 1000);
+  return true;
+}
+
+export async function release(key: string): Promise<void> {
+  try {
+    if (sharedStore) { await redis(["DEL", key]); return; }
+  } catch { /* fall back to memory */ }
+  locks.delete(key);
+}
+
+/** Takes 1 back off a counter (a refund when the work it paid for failed). */
+export async function decr(key: string): Promise<void> {
+  try {
+    if (sharedStore) { await redis(["DECR", key]); return; }
+  } catch { /* fall back to memory */ }
+  const e = memory.get(key);
+  if (e) e.value = String(Math.max(0, Number(e.value) - 1));
+}

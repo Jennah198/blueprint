@@ -1,6 +1,6 @@
 import "server-only";
 import { ANTHROPIC_MODELS, GROQ_MODELS, type Provider } from "../llm/providers";
-import { incr, peek } from "./store";
+import { decr, incr, peek } from "./store";
 
 /**
  * Request checks shared by the API routes:
@@ -67,20 +67,31 @@ export async function freeRoom(ip: string) {
   return { mine, site, minePerDay: LIMITS.freeAiPerDay, sitePerDay: LIMITS.freeAiSiteWide };
 }
 
-export async function spendAi(p: Provider, ip: string) {
+/**
+ * Spends one AI request from the visitor's allowance and returns a refund for when the AI call fails,
+ * so an error at the provider doesn't cost the visitor part of their day.
+ * Counting first and checking after (instead of check-then-count) means two requests arriving
+ * together can't both slip past the limit.
+ */
+export async function spendAi(p: Provider, ip: string): Promise<() => Promise<void>> {
   if (p.id !== "free") {
-    const n = await incr(`rl:own:${ip}:${hour()}`, 3600);
-    if (n > LIMITS.ownKeyPerHour) throw new HttpError("Too many requests this hour. Please slow down.", 429);
-    return;
+    const k = `rl:own:${ip}:${hour()}`;
+    const n = await incr(k, 3600);
+    if (n > LIMITS.ownKeyPerHour) { await decr(k); throw new HttpError("Too many requests this hour. Please slow down.", 429); }
+    return () => decr(k);
   }
-  const room = await freeRoom(ip);
-  if (room.site >= room.sitePerDay) {
+  const mineKey = `q:ip:${ip}:${day()}`, siteKey = `q:site:${day()}`;
+  const [mine, site] = await Promise.all([incr(mineKey, 90_000), incr(siteKey, 90_000)]);
+  const refund = async () => { await Promise.all([decr(mineKey), decr(siteKey)]); };
+  if (site > LIMITS.freeAiSiteWide) {
+    await refund();
     throw new HttpError("Today's free AI allowance for the whole site is used up. Add your own key in Settings (a Groq key is free) or come back tomorrow.", 429, "quota");
   }
-  if (room.mine >= room.minePerDay) {
-    throw new HttpError(`You've used today's ${room.minePerDay} free AI explanations. Add your own key in Settings (a Groq key is free) to keep going.`, 429, "quota");
+  if (mine > LIMITS.freeAiPerDay) {
+    await refund();
+    throw new HttpError(`You've used today's ${LIMITS.freeAiPerDay} free AI explanations. Add your own key in Settings (a Groq key is free) to keep going.`, 429, "quota");
   }
-  await Promise.all([incr(`q:ip:${ip}:${day()}`, 90_000), incr(`q:site:${day()}`, 90_000)]);
+  return refund;
 }
 
 export function providerFrom(req: Request): Provider {
