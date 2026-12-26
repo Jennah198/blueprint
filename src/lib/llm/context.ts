@@ -156,7 +156,7 @@ export function terms(q: string): string[] {
 /** Words people use for a concept, mapped to words that appear in the code for it. */
 const CONCEPTS: [RegExp, string[]][] = [
   [/\b(routes?|endpoints?|api|apis|handlers?|requests?)\b/i, ["route", "router", "get(", "post(", "handler", "export async function"]],
-  [/\b(auth|authentication|login|log in|sign ?in|sign ?up|session|password|jwt|token)\b/i, ["auth", "login", "session", "jwt", "password", "bcrypt", "token", "middleware"]],
+  [/\b(auth\w*|login|log ?in|sign ?in|sign ?up|session|password|jwt|tokens?|credentials?|protect(ed|s)?|permissions?|verif\w*|logged)\b/i, ["auth", "login", "session", "jwt", "password", "bcrypt", "token", "middleware", "verify", "credential"]],
   [/\b(database|db|schema|models?|tables?|entities|data model|stored?)\b/i, ["schema", "model", "prisma", "query", "insert", "select", "collection"]],
   [/\b(keys?|secrets?|env|environment|config(uration)?)\b/i, ["process.env", "os.environ", "getenv", "config", "settings"]],
   [/\b(tests?|testing)\b/i, ["test(", "describe(", "expect(", "assert", "pytest"]],
@@ -166,6 +166,7 @@ const CONCEPTS: [RegExp, string[]][] = [
 
 export function retrieve(question: string, f: Facts, files: Record<string, string>, budget: number): { context: string; used: string[] } {
   const ts = terms(question);
+  const own = new Set(ts); // the question's own words count double; added related words count half
   // When the question names a technology ("Claude", "Stripe"), also look for the packages that bring it in.
   for (const item of f.stack) {
     const words = terms(`${item.name} ${item.id}`);
@@ -178,12 +179,15 @@ export function retrieve(question: string, f: Facts, files: Record<string, strin
   const ranked = Object.entries(files).filter(([p]) => !isEnvFile(p)).map(([path, text]) => {
     const lower = text.toLowerCase(), pl = path.toLowerCase();
     let score = 0;
+    let pathHits = 0;
     for (const t of ts) {
-      if (pl.includes(t)) score += 12;
+      const w = own.has(t) ? 1 : 0.5;
+      if (pl.includes(t)) { score += 12 * w; pathHits++; }
       let n = 0, i = lower.indexOf(t);
       while (i >= 0 && n < 30) { n++; i = lower.indexOf(t, i + t.length); }
-      score += Math.log2(1 + n) * 3;
+      score += Math.log2(1 + n) * 3 * w;
     }
+    if (pathHits >= 2) score += 10; // "app/api/auth.py" for a question about API authentication
     if (f.keyFiles.slice(0, 6).some((k) => k.path === path)) score += 2;
     if (routeFiles.has(path)) score += 8;
     if (NOISE.test(path) && !/\btest/i.test(question)) score *= 0.4; // tests mention everything; prefer the real code
@@ -207,7 +211,7 @@ export function retrieve(question: string, f: Facts, files: Record<string, strin
   let excerpts = "";
   for (const { path, text } of scored) {
     if (room < 700) break;
-    const size = Math.min(room - 80, Math.max(1800, Math.floor(budget / 5)));
+    const size = Math.min(room - 80, Math.max(1400, Math.floor(budget / 7)));
     let start = 0;
     if (text.length > size) {
       // slide a window to the spot with the most question words
