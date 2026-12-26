@@ -56,3 +56,17 @@ describe("router prefixes", () => {
     expect(joinPath("", "/x")).toBe("/x");
   });
 });
+
+test("Express: a prefixed router that chains imported controllers", () => {
+  const files = {
+    "src/app/routes/routes.ts": "import articles from './article/article.controller';\nimport auth from './auth/auth.controller';\nconst api = Router()\n  .use(articles)\n  .use(auth);\n\nexport default Router().use('/api', api);\n",
+    "src/app/routes/article/article.controller.ts": "router.get(\n  '/articles/feed', h);\nrouter.post('/articles', h);\n",
+    "src/app/routes/auth/auth.controller.ts": "router.post('/users/login', h);\n",
+  };
+  expect(paths(files)).toEqual(["GET /api/articles/feed", "POST /api/articles", "POST /api/users/login"]);
+});
+
+test("Go route groups, nested", () => {
+  const files = { "routers/router.go": 'r.POST("/auth", a)\napiv1 := r.Group("/api/v1")\n{\n\tapiv1.GET("/tags", t)\n\tadmin := apiv1.Group("/admin")\n\tadmin.DELETE("/users/:id", d)\n}\n' };
+  expect(paths(files)).toEqual(["DELETE /api/v1/admin/users/:id", "GET /api/v1/tags", "POST /auth"]);
+});

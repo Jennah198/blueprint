@@ -42,7 +42,7 @@ function prisma(file: string, text: string, model: DataModel) {
 
 function sql(file: string, text: string, model: DataModel) {
   const clean = text.replace(/--[^\n]*/g, "").replace(/\/\*[\s\S]*?\*\//g, "");
-  for (const m of clean.matchAll(/create\s+table\s+(?:if\s+not\s+exists\s+)?[`"[]?(?:\w+[`"\]]?\.)?[`"[]?(\w+)[`"\]]?\s*\(([\s\S]*?)\)\s*;/gi)) {
+  for (const m of clean.matchAll(/create\s+table\s+(?:if\s+not\s+exists\s+)?[`"[]?(?:\w+[`"\]]?\.)?[`"[]?(\w+)[`"\]]?\s*\(([\s\S]*?)\)[^;()]*;/gi)) {
     const table = m[1];
     if (model.entities.some((e) => e.name.toLowerCase() === table.toLowerCase())) continue;
     const fields: Field[] = [];
@@ -72,9 +72,10 @@ function sql(file: string, text: string, model: DataModel) {
 }
 
 function django(file: string, text: string, model: DataModel) {
-  for (const m of text.matchAll(/^class\s+(\w+)\(([^)]*models\.Model[^)]*|[^)]*Model)\):\n((?:[ \t]+.*\n|\s*\n)*)/gm)) {
+  for (const m of text.matchAll(/^class\s+(\w+)\(([^)]*models\.Model[^)]*|[^)]*Model|[^)]*Abstract(?:Base)?User[^)]*)\):\n((?:[ \t]+.*\n|\s*\n)*)/gm)) {
     const name = m[1];
-    if (!/models\.|Model/.test(m[2]) || /Meta|Admin|Serializer|Form/.test(name)) continue;
+    // custom user models extend Django's AbstractUser / AbstractBaseUser instead of models.Model
+    if (!/models\.|Model|Abstract(Base)?User/.test(m[2]) || /Meta|Admin|Serializer|Form/.test(name)) continue;
     const fields: Field[] = [{ name: "id", type: "AutoField", pk: true }];
     for (const f of m[3].matchAll(/^[ \t]+(\w+)\s*=\s*models\.(\w+)\(([^\n]*)/gm)) {
       const [, fname, ftype, args] = f;
@@ -211,11 +212,12 @@ export function extractDataModel(files: Record<string, string>): DataModel {
   for (const file of paths) {
     if (model.entities.length >= MAX_ENTITIES) break;
     if (isMigration(file) && model.entities.length) continue;
+    if (/(^|\/)(tests?|__tests__|spec|e2e|fixtures?|__mocks__)\/|\.(test|spec)\.|(^|\/)test_[^/]*\.py$/.test(file)) continue; // test data isn't the app's data
     const text = files[file];
     const before = model.entities.length;
     if (file.endsWith(".prisma")) prisma(file, text, model);
     else if (file.endsWith(".sql")) sql(file, text, model);
-    else if (file.endsWith(".py") && /models\.Model/.test(text)) django(file, text, model);
+    else if (file.endsWith(".py") && /models\.Model|\(\s*Abstract(Base)?User\s*\)/.test(text)) django(file, text, model);
     else if (file.endsWith(".py") && /(Column\(|mapped_column\(|SQLModel)/.test(text)) sqlalchemy(file, text, model);
     else if (/\.(t|j)s$|\.mjs$|\.cjs$/.test(file) && /(new\s+|mongoose\.)Schema\(/.test(text)) mongoose(file, text, model);
     if (model.entities.length > before) model.sources.push(file);

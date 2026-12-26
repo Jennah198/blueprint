@@ -306,3 +306,18 @@ function fakeFacts(paths: string[]) {
     architecture: { nodes: [], edges: [] }, commits: [], readme: "", tree: paths,
   };
 }
+
+describe("data model edge cases", async () => {
+  const { extractDataModel } = await import("@/lib/analyze/schema");
+  test("MySQL tables with options after the bracket are all read", () => {
+    const sqlText = "CREATE TABLE `blog_tag` (\n  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,\n  `name` varchar(100) DEFAULT '' COMMENT 'name',\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8 COMMENT='tags';\nCREATE TABLE `blog_auth` (\n  `id` int(10) NOT NULL,\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB;\n";
+    expect(extractDataModel({ "docs/sql/blog.sql": sqlText }).entities.map((e) => e.name)).toEqual(["blog_tag", "blog_auth"]);
+  });
+  test("Django custom user models count; test fixtures don't", () => {
+    const m = extractDataModel({
+      "accounts/models.py": "from django.contrib.auth.models import AbstractUser\n\nclass CustomUser(AbstractUser):\n    pass\n",
+      "tests/unit/models/plugins/paginate.plugin.test.js": "const projectSchema = mongoose.Schema({ name: { type: String } });\nconst Project = mongoose.model('Project', projectSchema);\n",
+    });
+    expect(m.entities.map((e) => e.name)).toEqual(["CustomUser"]);
+  });
+});

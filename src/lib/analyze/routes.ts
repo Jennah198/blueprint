@@ -76,9 +76,12 @@ export function findRoutes(tree: string[], files: Record<string, string>): Route
       // python-telegram-bot / aiogram command handlers count as "routes" of a bot
       for (const x of text.matchAll(/CommandHandler\(\s*["'](\w+)["']/g)) add({ method: "BOT", path: "/" + x[1], file, kind: "api" });
     } else if (file.endsWith(".go")) {
-      for (const x of text.matchAll(/\.(GET|POST|PUT|PATCH|DELETE|Get|Post|Put|Patch|Delete|HandleFunc|Handle)\(\s*"(\/[^"]*)"/g)) {
-        const method = /^Handle/.test(x[1]) ? "ANY" : x[1].toUpperCase();
-        add({ method, path: x[2], file, kind: "api" });
+      // route groups (Gin, Echo, Fiber): v1 := r.Group("/api/v1"); v1.GET("/tags", ...)
+      const groups = new Map<string, string>();
+      for (const g of text.matchAll(/(\w+)\s*:?=\s*(\w+)\.Group\(\s*"([^"]*)"/g)) groups.set(g[1], joinPath(groups.get(g[2]) ?? "", g[3]));
+      for (const x of text.matchAll(/(\w+)\.(GET|POST|PUT|PATCH|DELETE|Get|Post|Put|Patch|Delete|HandleFunc|Handle)\(\s*"(\/[^"]*)"/g)) {
+        const method = /^Handle/.test(x[2]) ? "ANY" : x[2].toUpperCase();
+        add(withPrefix({ method, path: x[3], file, kind: "api" }, groups.get(x[1])));
       }
     }
   }
@@ -195,7 +198,7 @@ export function jsMounts(files: Record<string, string>): Map<string, string> {
   };
   for (const [file, text] of Object.entries(files)) {
     if (!/\.(m?[jt]s|cjs)$/.test(file)) continue;
-    for (const m of text.matchAll(/\b\w+\.(?:use|route|register)\(\s*["'`](\/[^"'`]*)["'`]\s*,\s*(?:require\(\s*["']([^"']+)["']\s*\)|(\w+))/g)) {
+    for (const m of text.matchAll(/(?:\b\w+|\))\s*\.(?:use|route|register)\(\s*["'`](\/[^"'`]*)["'`]\s*,\s*(?:require\(\s*["']([^"']+)["']\s*\)|(\w+))/g)) {
       const [, prefix, required, ident] = m;
       let spec = required;
       if (!spec && ident) {
@@ -204,6 +207,15 @@ export function jsMounts(files: Record<string, string>): Map<string, string> {
       }
       const target = spec && resolve(file, spec);
       if (target && !direct.has(target)) direct.set(target, { prefix, from: file });
+      // const api = Router().use(articles).use(users); ... Router().use("/api", api): each chained router gets the prefix
+      if (!target && ident) {
+        const chain = text.match(new RegExp(`(?:const|let|var)\\s+${ident}\\s*=\\s*(?:express\\.)?Router\\(\\)([\\s\\S]*?);`))?.[1] ?? "";
+        for (const u of chain.matchAll(/\.use\(\s*(\w+)\s*\)/g)) {
+          const s2 = text.match(new RegExp(`import\\s+${u[1]}\\s+from\\s+["']([^"']+)["']`))?.[1];
+          const t2 = s2 && resolve(file, s2);
+          if (t2 && !direct.has(t2)) direct.set(t2, { prefix, from: file });
+        }
+      }
     }
   }
   const out = new Map<string, string>();
