@@ -2,7 +2,8 @@
 
 import { useContext, useEffect, useRef, useState } from "react";
 import type { Facts } from "@/lib/analyze";
-import { api, ApiError } from "@/lib/client";
+import { apiProgress, ApiError, type Progress } from "@/lib/client";
+import { ProgressSteps } from "../AiBlock";
 import { loadChat, saveChat } from "@/lib/memory";
 import { AiBlock } from "../AiBlock";
 import { Markdown } from "../Markdown";
@@ -21,6 +22,8 @@ function Chat({ mode, placeholder, suggestions, startLabel }: { mode: Mode; plac
   const [msgs, setMsgs] = useState<Msg[]>(() => chats.get(key) ?? (isPrivate ? [] : loadChat(`${owner}/${repo}`, mode)));
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<Progress | null>(null);
+  const [filesRead, setFilesRead] = useState<string[]>([]);
   const [error, setError] = useState<ApiError | null>(null);
   const end = useRef<HTMLDivElement>(null);
 
@@ -37,11 +40,13 @@ function Chat({ mode, placeholder, suggestions, startLabel }: { mode: Mode; plac
     setMsgs(next);
     setInput("");
     setBusy(true);
+    setProgress(null);
+    setFilesRead([]);
     setError(null);
     try {
-      const r = await api<{ reply: string; sources: string[]; read?: string[]; confidence: string; unverifiedCode?: number }>("/api/chat", {
+      const r = await apiProgress<{ reply: string; sources: string[]; read?: string[]; confidence: string; unverifiedCode?: number }>("/api/chat", {
         owner, repo, mode, allowPrivateAi: isPrivate && aiAllowed, messages: next.map(({ role, content }) => ({ role, content })),
-      }, settings);
+      }, settings, (p) => { setProgress(p); if (p.stage === "reading") setFilesRead(p.files); });
       setMsgs([...next, { role: "assistant", content: r.reply || "(no answer)", sources: r.sources, read: r.read, confidence: r.confidence, unverifiedCode: r.unverifiedCode }]);
     } catch (e) {
       setMsgs(msgs);
@@ -94,7 +99,7 @@ function Chat({ mode, placeholder, suggestions, startLabel }: { mode: Mode; plac
           </div>
         ))}
         {!aiAllowed && <p className="text-center text-xs text-amber">AI is off for this private repository. You can turn it on at the top of the page</p>}
-        {busy && <p className="text-xs text-muted">Reading the relevant files</p>}
+        {busy && <ProgressSteps progress={progress} files={filesRead} />}
         <div ref={end} />
       </div>
       {error && (

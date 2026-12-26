@@ -113,17 +113,22 @@ export function providerFrom(req: Request): Provider {
   return { id: "free", key: siteKey, model: process.env.GROQ_MODEL || GROQ_MODELS[0] };
 }
 
-/** `where` names the route for the private error log, e.g. "explain:backend". */
-export function errorResponse(e: unknown, where = "api"): Response {
+/** The visitor-facing error for any failure, logging Blueprint's own failures privately. `where` names the route, e.g. "explain:backend". */
+export function errorPayload(e: unknown, where = "api"): { status: number; error: string; code?: string } {
   const status = e instanceof HttpError ? e.status : (e as { status?: number })?.status ?? 500;
   const code = (e as { code?: string })?.code;
   const known = e instanceof HttpError || (e instanceof Error && "status" in e);
-  const message = known ? (e as Error).message : "Something went wrong on our side. Please try again.";
+  const error = known ? (e as Error).message : "Something went wrong on our side. Please try again.";
   if (!known) console.error("unexpected error:", e instanceof Error ? e.message : e);
   if (worthLogging(known ? status : 500, code, (e as { site?: boolean })?.site === true)) {
     // the real message for unexpected errors (cleaned), the visitor-facing one otherwise
-    const entry = { where, status: known ? status : 500, code, message: known ? message : String(e instanceof Error ? e.message : e) };
+    const entry = { where, status: known ? status : 500, code, message: known ? error : String(e instanceof Error ? e.message : e) };
     try { after(() => recordError(entry)); } catch { void recordError(entry); } // outside a request (tests): just record
   }
-  return Response.json({ error: message, code }, { status: status >= 400 && status < 600 ? status : 500, headers: { "Cache-Control": "no-store" } });
+  return { status: status >= 400 && status < 600 ? status : 500, error, code };
+}
+
+export function errorResponse(e: unknown, where = "api"): Response {
+  const { status, error, code } = errorPayload(e, where);
+  return Response.json({ error, code }, { status, headers: { "Cache-Control": "no-store" } });
 }

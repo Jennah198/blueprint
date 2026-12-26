@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useContext, useEffect, useState } from "react";
-import { PenLine, RefreshCw } from "lucide-react";
-import { api, ApiError } from "@/lib/client";
+import { Check, PenLine, RefreshCw } from "lucide-react";
+import { apiProgress, ApiError, progressText, type Progress } from "@/lib/client";
 import type { SectionData, SectionId } from "@/lib/llm/sections";
 import { loadExplanation, saveExplanation } from "@/lib/memory";
 import type { Checks } from "@/lib/llm/verify";
@@ -36,13 +36,18 @@ export function useExplain<K extends SectionId>(section: K, auto = false) {
     return saved ? { data: saved.data, by: saved.by, at: saved.at, checks: saved.checks, cached: true, sha: saved.sha, remembered: true } : null;
   });
   const [loading, setLoading] = useState(false);
+  const [progress, setProgress] = useState<Progress | null>(null);
+  const [filesRead, setFilesRead] = useState<string[]>([]);
+  const onProgress = useCallback((p: Progress) => { setProgress(p); if (p.stage === "reading") setFilesRead(p.files); }, []);
   const [error, setError] = useState<ApiError | null>(null);
 
   const run = useCallback(async (fresh = false) => {
     setLoading(true);
+    setProgress(null);
+    setFilesRead([]);
     setError(null);
     try {
-      const r = await api<Result<K>>("/api/explain", { owner, repo, section, fresh, allowPrivateAi: isPrivate && aiAllowed }, settings);
+      const r = await apiProgress<Result<K>>("/api/explain", { owner, repo, section, fresh, allowPrivateAi: isPrivate && aiAllowed }, settings, onProgress);
       const withSha = { ...r, sha };
       memo.set(key, withSha as Result<SectionId>);
       if (!isPrivate) saveExplanation(fullName, section, { sha, data: r.data, by: r.by, at: r.at, checks: r.checks });
@@ -52,14 +57,14 @@ export function useExplain<K extends SectionId>(section: K, auto = false) {
     } finally {
       setLoading(false);
     }
-  }, [owner, repo, section, settings, key, isPrivate, aiAllowed, sha, fullName]);
+  }, [owner, repo, section, settings, key, isPrivate, aiAllowed, sha, fullName, onProgress]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (auto && aiAllowed && !result && !memo.has(key)) void run();
   }, [auto, aiAllowed, key, run, result]);
 
-  return { result, loading, error, run };
+  return { result, loading, error, run, progress, filesRead };
 }
 
 function when(iso: string) {
@@ -70,7 +75,7 @@ function when(iso: string) {
 export function AiBlock<K extends SectionId>({ section, auto = false, intro, children }: {
   section: K; auto?: boolean; intro: string; children: (data: SectionData<K>) => React.ReactNode;
 }) {
-  const { result, loading, error, run } = useExplain(section, auto);
+  const { result, loading, error, run, progress, filesRead } = useExplain(section, auto);
   const { open } = useSettings();
   const { aiAllowed, sha } = useContext(RepoContext);
 
@@ -93,6 +98,7 @@ export function AiBlock<K extends SectionId>({ section, auto = false, intro, chi
           </span>
         </div>
         {stale && <p className="text-xs text-amber">Written for an earlier commit ({result.sha!.slice(0, 7)}). The code may have changed since</p>}
+        {loading && <ProgressSteps progress={progress} files={filesRead} />}
         {error && <p role="alert" className="text-sm text-amber">{error.message}</p>}
         {result.checks && <CheckNote checks={result.checks} />}
         {children(result.data)}
@@ -111,12 +117,12 @@ export function AiBlock<K extends SectionId>({ section, auto = false, intro, chi
         </button>
       </div>
       {!aiAllowed && <p className="mt-3 text-xs text-amber">AI is off for this private repository. You can turn it on at the top of the page</p>}
-      {loading && (
+      {loading && (progress ? <ProgressSteps progress={progress} files={filesRead} /> : (
         <p className="mt-4 flex items-center gap-2 text-xs text-muted" aria-live="polite">
           <span className="h-3 w-3 animate-spin rounded-full border border-faint border-t-cyan" aria-hidden />
-          {LOADING_LINES[section]}. This can take up to a minute
+          {LOADING_LINES[section]}
         </p>
-      )}
+      ))}
       {error && (
         <div role="alert" className="mt-4 rounded-lg border border-amber/30 bg-amber/5 p-3 text-sm text-amber">
           {error.message}
@@ -144,5 +150,31 @@ function CheckNote({ checks }: { checks: Checks }) {
         {checks.notes.length > 0 && <ul className="list-disc space-y-0.5 pl-4">{checks.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>}
       </div>
     </details>
+  );
+}
+
+const STEPS = ["reading", "writing", "checking"] as const;
+
+/** Where an AI answer is: read the files, write, check against the code. Announced politely to screen readers. */
+export function ProgressSteps({ progress, files }: { progress: Progress | null; files: string[] }) {
+  if (progress?.stage === "waiting") return <p className="mt-3 text-xs text-muted" aria-live="polite">{progressText(progress)}</p>;
+  const at = progress ? STEPS.indexOf(progress.stage as (typeof STEPS)[number]) : -1;
+  const label = (s: (typeof STEPS)[number]) => s === "reading" ? (files.length ? `Read ${files.length} file${files.length === 1 ? "" : "s"}` : "Read the code") : s === "writing" ? "Write" : "Check against the code";
+  return (
+    <div className="mt-4 space-y-2" aria-live="polite">
+      <ol className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+        {STEPS.map((s, i) => (
+          <li key={s} className={`flex items-center gap-1.5 ${i < at ? "text-muted" : i === at ? "text-chalk" : "text-faint"}`}>
+            {i < at ? <Check size={13} strokeWidth={1.5} aria-hidden /> : <span className={`h-1.5 w-1.5 rounded-full ${i === at ? "bg-chalk" : "bg-line-strong"}`} aria-hidden />}
+            {label(s)}
+          </li>
+        ))}
+      </ol>
+      {files.length > 0 && (
+        <p className="truncate font-mono text-[0.7rem] text-faint" title={files.join(", ")}>
+          {files.slice(0, 4).join(" · ")}{files.length > 4 ? ` · and ${files.length - 4} more` : ""}
+        </p>
+      )}
+    </div>
   );
 }

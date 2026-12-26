@@ -223,3 +223,31 @@ describe("private error log", async () => {
     expect(log.byKind[0].name).toBe("explain:backend · busy");
   });
 });
+
+describe("progress while an answer is written", async () => {
+  const { progressResponse } = await import("@/lib/server/progress");
+  const { HttpError } = await import("@/lib/server/guard");
+  const { apiProgress, ApiError } = await import("@/lib/client");
+  const viaFetch = async (res: Response, onProgress: (p: unknown) => void) => {
+    const real = globalThis.fetch;
+    globalThis.fetch = (async () => res) as typeof fetch;
+    try { return await apiProgress("/api/x", {}, undefined, onProgress); } finally { globalThis.fetch = real; }
+  };
+  test("stages arrive in order, then the checked result", async () => {
+    const seen: unknown[] = [];
+    const out = await viaFetch(progressResponse(() => "t", async (send) => {
+      send({ stage: "reading", files: ["a.py"] }); send({ stage: "writing" }); send({ stage: "checking" });
+      return { data: 1 };
+    }), (p) => seen.push(p));
+    expect(seen).toEqual([{ stage: "reading", files: ["a.py"] }, { stage: "writing" }, { stage: "checking" }]);
+    expect(out).toEqual({ data: 1 });
+  });
+  test("an error mid-way reaches the browser as an error with its code", async () => {
+    const p = viaFetch(progressResponse(() => "t", async (send) => { send({ stage: "writing" }); throw new HttpError("quota used", 429, "quota"); }), () => {});
+    await expect(p).rejects.toBeInstanceOf(ApiError);
+    await expect(p).rejects.toMatchObject({ message: "quota used", status: 429, code: "quota" });
+  });
+  test("plain JSON replies still work (errors before streaming starts)", async () => {
+    await expect(viaFetch(Response.json({ error: "Cross-site request blocked.", code: "origin" }, { status: 403 }), () => {})).rejects.toMatchObject({ status: 403 });
+  });
+});

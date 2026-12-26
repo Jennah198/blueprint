@@ -54,6 +54,61 @@ export async function api<T>(path: string, body: unknown, settings?: Settings, s
   return data as T;
 }
 
+export type Progress = { stage: "reading"; files: string[] } | { stage: "waiting" } | { stage: "writing" } | { stage: "checking" };
+
+/**
+ * Like api(), but asks for progress events while an AI answer is written (see src/lib/server/progress.ts).
+ * Only progress arrives early; the answer itself arrives once it has been checked.
+ */
+export async function apiProgress<T>(path: string, body: unknown, settings: Settings | undefined, onProgress: (p: Progress) => void, signal?: AbortSignal): Promise<T> {
+  const headers: Record<string, string> = { "Content-Type": "application/json", Accept: "application/x-ndjson" };
+  if (settings && settings.provider !== "free" && settings.key) {
+    headers["x-llm-provider"] = settings.provider;
+    headers["x-llm-key"] = settings.key;
+    if (settings.model) headers["x-llm-model"] = settings.model;
+  }
+  let res: Response;
+  try {
+    res = await fetch(path, { method: "POST", headers, body: JSON.stringify(body), signal });
+  } catch (e) {
+    if ((e as Error).name === "AbortError") throw e;
+    throw new ApiError("Couldn't reach Blueprint. Check your connection and try again.", 0);
+  }
+  if (!res.body || !(res.headers.get("content-type") ?? "").includes("ndjson")) {
+    const data = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
+    if (!res.ok) throw new ApiError(data.error ?? `Request failed (${res.status}).`, res.status, data.code);
+    return data as T;
+  }
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    buf += dec.decode(value ?? new Uint8Array(), { stream: !done });
+    let nl: number;
+    while ((nl = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, nl).trim();
+      buf = buf.slice(nl + 1);
+      if (!line) continue;
+      const msg = JSON.parse(line) as { stage?: string; result?: T; error?: string; code?: string; status?: number };
+      if (msg.error !== undefined) throw new ApiError(msg.error, msg.status ?? 500, msg.code);
+      if ("result" in msg) return msg.result as T;
+      if (msg.stage) onProgress(msg as Progress);
+    }
+    if (done) break;
+  }
+  throw new ApiError("The answer was cut off. Please try again.", 0);
+}
+
+/** Plain words for a progress event. */
+export function progressText(p: Progress | null): string {
+  if (!p) return "Starting";
+  if (p.stage === "reading") return p.files.length ? `Reading ${p.files.length} file${p.files.length === 1 ? "" : "s"}` : "Reading the code";
+  if (p.stage === "waiting") return "Someone else just asked for this. Waiting for their answer";
+  if (p.stage === "writing") return "Writing";
+  return "Checking the answer against the code";
+}
+
 export function githubFile(owner: string, repo: string, sha: string, path: string) {
   return `https://github.com/${owner}/${repo}/blob/${sha}/${path.split("/").map(encodeURIComponent).join("/")}`;
 }

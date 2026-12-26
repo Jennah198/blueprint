@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Facts } from "../analyze";
 import { buildSectionContext, retrieve, SYSTEM_BASE } from "./context";
 import { complete, contextBudget, type ChatMessage, type Provider } from "./providers";
+import type { OnStage } from "../server/progress";
 import { cleanFiles, locate } from "./material";
 import { SECTION_TASKS, SECTIONS, SHAPES, type SectionData, type SectionId } from "./sections";
 import { fixPathsInText, verifySection, type Checks } from "./verify";
@@ -28,14 +29,17 @@ export function keepRealFiles<T>(value: T, tree: Set<string>): T {
   return walk(value) as T;
 }
 
-export async function explainSection<K extends SectionId>(section: K, facts: Facts, rawFiles: Record<string, string>, p: Provider): Promise<{ data: SectionData<K>; checks: Checks }> {
+export async function explainSection<K extends SectionId>(section: K, facts: Facts, rawFiles: Record<string, string>, p: Provider, onStage: OnStage = () => {}): Promise<{ data: SectionData<K>; checks: Checks }> {
   // The AI and the verifier see the same text: secrets removed, prompt fence protected.
   const files = cleanFiles(rawFiles);
   const context = buildSectionContext(section, facts, files, contextBudget(p));
+  onStage({ stage: "reading", files: [...context.matchAll(/^=== (.+?) \(/gm)].map((m) => m[1]).slice(0, 12) });
+  onStage({ stage: "writing" });
   const system = `${SYSTEM_BASE}\n\nTask: ${SECTION_TASKS[section]}\n\nReturn JSON with exactly this shape (Markdown allowed inside long text fields; leave a field empty rather than guess):\n${SHAPES[section]}`;
   const raw = await complete(p, system, [{ role: "user", content: context }], SECTIONS[section] as unknown as z.ZodType<SectionData<K>>, {
     maxTokens: section === "interview" || section === "architecture" ? 3600 : 2800,
   });
+  onStage({ stage: "checking" });
   return verifySection(section, keepRealFiles(raw, new Set(facts.tree)), facts, files);
 }
 
@@ -100,7 +104,7 @@ export function cleanHistory(raw: unknown): ChatMessage[] {
   return msgs;
 }
 
-export async function chat(mode: ChatMode, history: ChatMessage[], facts: Facts, rawFiles: Record<string, string>, p: Provider): Promise<ChatReplyT> {
+export async function chat(mode: ChatMode, history: ChatMessage[], facts: Facts, rawFiles: Record<string, string>, p: Provider, onStage: OnStage = () => {}): Promise<ChatReplyT> {
   const files = cleanFiles(rawFiles);
   const msgs = history.length ? history : [{ role: "user" as const, content: "start" }];
   const lastUser = [...msgs].reverse().find((m) => m.role === "user")?.content ?? "";
@@ -108,7 +112,10 @@ export async function chat(mode: ChatMode, history: ChatMessage[], facts: Facts,
   const query = mode === "ask" ? lastUser : msgs.slice(-4).map((m) => m.content).join(" ").slice(0, 2000);
   const { context, used } = retrieve(query || facts.repo.fullName, facts, files, contextBudget(p));
   const system = `${SYSTEM_BASE}\n\n${MODE_PROMPTS[mode]}\n\n${context}`;
+  onStage({ stage: "reading", files: used.slice(0, 8) });
+  onStage({ stage: "writing" });
   const out = await complete(p, system, msgs, ChatReply, { maxTokens: mode === "ask" ? 2400 : 1500 });
+  onStage({ stage: "checking" });
   const cleaned = keepRealFiles(out, new Set(facts.tree));
   fixPathsInText(cleaned, facts.tree); // wrong paths in the answer text are corrected or flagged
   const confidence = ["grounded", "partial", "not_found"].includes(cleaned.confidence) ? cleaned.confidence : "";
