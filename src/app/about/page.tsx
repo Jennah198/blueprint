@@ -4,9 +4,8 @@ export const metadata: Metadata = { title: "Privacy & security", description: "W
 
 export default function AboutPage() {
   return (
-    <div className="mx-auto max-w-3xl px-4 py-14">
-      <p className="font-mono text-xs uppercase tracking-[0.2em] text-cyan">Privacy & security</p>
-      <h1 className="mt-3 text-3xl font-semibold tracking-tight">What happens to your data</h1>
+    <div className="mx-auto max-w-3xl px-6 pb-24 pt-12">
+      <h1 className="text-3xl font-medium tracking-tight">What happens to your data</h1>
       <div className="mt-8 space-y-8 text-sm leading-relaxed text-muted">
         <section>
           <h2 className="text-base font-medium text-chalk">Repositories</h2>
@@ -16,8 +15,8 @@ export default function AboutPage() {
           <h2 className="text-base font-medium text-chalk">Private repositories</h2>
           <ul className="mt-2 list-disc space-y-1 pl-5">
             <li>Only with the owner&apos;s permission: they install the Blueprint GitHub App and pick which repos it may read. The access is read-only (code and basic repo details, nothing else), and they can remove it anytime in their GitHub settings.</li>
-            <li>Only for people allowed to see the repo: you sign in with GitHub, and Blueprint reads the repo with <em>your</em> sign-in. GitHub only lets that sign-in reach repos you can access <em>and</em> the owner has approved. Everyone else gets &ldquo;not found&rdquo;.</li>
-            <li>Nothing is shared or kept: a private repo&apos;s breakdown is never put in the shared cache, never shown to other visitors, and is held in server memory for at most 10 minutes for you alone. It isn&apos;t added to your &ldquo;recent&rdquo; list.</li>
+            <li>Only for people allowed to see the repo: you sign in with GitHub, and Blueprint reads the repo with your sign-in. GitHub only lets that sign-in reach repos you can access and the owner has approved. Everyone else gets &ldquo;not found&rdquo;.</li>
+            <li>Nothing is shared or kept: a private repo&apos;s breakdown is never put in the shared cache, never shown to other visitors, and is held in server memory for at most 10 minutes for you alone. It isn&apos;t added to your library or to Explore, and its explanations and conversations aren&apos;t saved in your browser.</li>
             <li>AI is off until you turn it on for that repo, because AI explanations send excerpts of the code to the AI provider. Private answers aren&apos;t saved.</li>
             <li>Your sign-in lives in an encrypted, HttpOnly cookie for at most 8 hours. Signing out revokes it at GitHub, not just in your browser.</li>
           </ul>
@@ -50,7 +49,18 @@ export default function AboutPage() {
         </section>
         <section>
           <h2 className="text-base font-medium text-chalk">No tracking</h2>
-          <p className="mt-2">No analytics, ads or third-party scripts. Your recent repositories and settings live in your own browser storage. Your IP address is used only to count daily limits; the counters expire automatically.</p>
+          <p className="mt-2">No analytics, ads or third-party scripts. Your IP address is used only to count daily limits; the counters expire automatically.</p>
+          <p className="mt-2">
+            Your library lives in your own browser storage (localStorage): the public repositories you opened, the AI explanations
+            you got and your conversations about them, so they survive a refresh, closing the tab or signing out. None of it is sent
+            to Blueprint. It stays until you clear it on the <a href="/library" className="text-chalk underline decoration-line-strong underline-offset-4">library page</a> or
+            in your browser settings. Anyone using the same browser profile can see it.
+          </p>
+          <p className="mt-2">
+            The Explore page lists public repositories recently analysed on Blueprint, so others can find interesting projects. It
+            records only the repository (name, description, stack, stars), never who looked at it, and only repos with a few stars, so
+            the page can&apos;t be used to advertise spam.
+          </p>
         </section>
         <section>
           <h2 className="text-base font-medium text-chalk">Limits of the automatic checks</h2>

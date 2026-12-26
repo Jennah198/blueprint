@@ -1,5 +1,8 @@
 "use client";
 
+import { X } from "lucide-react";
+import { btnPrimary } from "./ui";
+
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_SETTINGS, loadSettings, saveSettings, type ProviderChoice, type Settings } from "@/lib/client";
 
@@ -52,11 +55,11 @@ function SettingsDialog({ initial, onClose, onSave }: { initial: Settings; onClo
   const keyOk = s.provider === "free" || (s.provider === "groq" ? /^gsk_\w{20,}$/.test(s.key.trim()) : /^sk-ant-[\w-]{20,}$/.test(s.key.trim()));
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4 pt-[8vh]" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={panel} role="dialog" aria-modal="true" aria-labelledby="settings-title" className="w-full max-w-lg rounded-xl border border-line-strong bg-paper p-6 shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4 pt-24" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div ref={panel} role="dialog" aria-modal="true" aria-labelledby="settings-title" className="w-full max-w-lg rounded-2xl border border-line-strong bg-paper p-6 shadow-[0_24px_64px_rgb(0_0_0/0.5)]">
         <div className="flex items-center justify-between">
-          <h2 id="settings-title" className="text-lg font-semibold">AI settings</h2>
-          <button onClick={onClose} className="rounded px-2 py-1 text-muted hover:text-chalk" aria-label="Close settings">✕</button>
+          <h2 id="settings-title" className="text-lg font-medium">AI settings</h2>
+          <button onClick={onClose} className="rounded-md p-1.5 text-faint transition-colors hover:text-chalk" aria-label="Close settings"><X size={16} strokeWidth={1.5} aria-hidden /></button>
         </div>
         <p className="mt-2 text-sm text-muted">
           The automatic analysis (stack, routes, data model, security checks, diagrams) is always free and needs no AI.
@@ -70,7 +73,7 @@ function SettingsDialog({ initial, onClose, onSave }: { initial: Settings; onClo
             ["groq", "My own Groq key", "Free to create at console.groq.com — higher personal limits"],
             ["anthropic", "My own Anthropic key", "Claude: most thorough answers, billed to your Anthropic account"],
           ] as const).map(([id, title, sub]) => (
-            <label key={id} className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 ${s.provider === id ? "border-cyan bg-paper-2" : "border-line hover:border-line-strong"}`}>
+            <label key={id} className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 ${s.provider === id ? "border-cyan/60 bg-paper-2" : "border-line hover:border-line-strong"}`}>
               <input type="radio" name="provider" className="mt-1 accent-cyan" checked={s.provider === id} onChange={() => choose(id)} />
               <span><span className="block text-sm font-medium">{title}</span><span className="block text-xs text-muted">{sub}</span></span>
             </label>
@@ -83,12 +86,12 @@ function SettingsDialog({ initial, onClose, onSave }: { initial: Settings; onClo
               <span className="text-muted">API key</span>
               <input type="password" autoComplete="off" spellCheck={false} value={s.key} onChange={(e) => set({ ...s, key: e.target.value })}
                 placeholder={s.provider === "groq" ? "gsk_…" : "sk-ant-…"}
-                className="mt-1 w-full rounded-md border border-line bg-ink px-3 py-2 font-mono text-sm outline-none focus:border-cyan" />
+                className="mt-1 w-full h-10 rounded-lg border border-line bg-ink px-3 font-mono text-sm outline-none focus:border-cyan/60" />
             </label>
             {s.key && !keyOk && <p className="text-xs text-amber">That doesn&apos;t look like a {s.provider === "groq" ? "Groq key (gsk_…)" : "Anthropic key (sk-ant-…)"}.</p>}
             <label className="block text-sm">
               <span className="text-muted">Model</span>
-              <select value={s.model} onChange={(e) => set({ ...s, model: e.target.value })} className="mt-1 w-full rounded-md border border-line bg-ink px-3 py-2 text-sm">
+              <select value={s.model} onChange={(e) => set({ ...s, model: e.target.value })} className="mt-1 h-10 w-full rounded-lg border border-line bg-ink px-3 text-sm">
                 {MODELS[s.provider].map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
               </select>
             </label>
@@ -97,7 +100,7 @@ function SettingsDialog({ initial, onClose, onSave }: { initial: Settings; onClo
               Remember on this device (otherwise forgotten when you close the tab)
             </label>
             <div className="rounded-lg border border-line bg-ink/60 p-3 text-xs leading-relaxed text-muted">
-              <strong className="text-chalk">Where your key goes:</strong> it stays in this browser and is sent with each AI request to
+              <span className="text-chalk">Where your key goes:</span> it stays in this browser and is sent with each AI request to
               Blueprint&apos;s server, which passes it straight to {s.provider === "groq" ? "Groq" : "Anthropic"} for that one request.
               The server never stores or logs it. Use a key with a spending limit, and delete it from the provider if you stop using Blueprint.
             </div>
@@ -105,10 +108,10 @@ function SettingsDialog({ initial, onClose, onSave }: { initial: Settings; onClo
         )}
 
         <div className="mt-6 flex justify-end gap-2">
-          {initial.key && <button onClick={() => onSave(DEFAULT_SETTINGS)} className="mr-auto rounded-md px-3 py-2 text-sm text-rose hover:bg-rose/10">Forget my key</button>}
-          <button onClick={onClose} className="rounded-md px-3 py-2 text-sm text-muted hover:text-chalk">Cancel</button>
+          {initial.key && <button onClick={() => onSave(DEFAULT_SETTINGS)} className="mr-auto inline-flex h-10 items-center rounded-lg px-3 text-sm text-rose transition-colors hover:bg-rose/10">Forget my key</button>}
+          <button onClick={onClose} className="inline-flex h-10 items-center rounded-lg px-3 text-sm text-muted transition-colors hover:text-chalk">Cancel</button>
           <button disabled={!keyOk || (s.provider !== "free" && !s.key)} onClick={() => onSave({ ...s, key: s.key.trim() })}
-            className="rounded-md bg-cyan px-4 py-2 text-sm font-medium text-ink disabled:opacity-40">Save</button>
+            className={btnPrimary}>Save</button>
         </div>
       </div>
     </div>
@@ -119,7 +122,7 @@ export function SettingsButton() {
   const { settings, open } = useSettings();
   const label = settings.provider === "free" ? "Free AI" : settings.provider === "groq" ? "Your Groq key" : "Your Claude key";
   return (
-    <button onClick={open} className="flex items-center gap-2 rounded-md border border-line px-3 py-1.5 text-xs text-muted hover:border-line-strong hover:text-chalk">
+    <button onClick={open} className="inline-flex h-8 shrink-0 items-center gap-2 whitespace-nowrap rounded-md border border-line px-3 text-[13px] text-muted transition-colors duration-150 hover:border-line-strong hover:text-chalk">
       <span className={`h-1.5 w-1.5 rounded-full ${settings.provider === "free" ? "bg-mint" : "bg-cyan"}`} aria-hidden />
       {label}
     </button>

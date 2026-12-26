@@ -9,8 +9,9 @@ import { BackendTab, DataTab, FrontendTab } from "./tabs/Code";
 import { DecisionsTab, SecurityTab } from "./tabs/Review";
 import { AskTab, InterviewTab } from "./tabs/Learn";
 import { installHref, signInHref, useAuth } from "./Auth";
-import { rememberRepo } from "./RepoForm";
-import { RepoContext } from "./ui";
+import { Check } from "lucide-react";
+import { rememberVisit } from "@/lib/memory";
+import { btnPrimary, btnSecondary, RepoContext, TitleBlock } from "./ui";
 
 export const TABS = [
   { id: "overview", label: "Overview" },
@@ -39,8 +40,15 @@ export function Explorer({ owner, repo }: { owner: string; repo: string }) {
     api<{ facts: Facts }>("/api/analyze", { repo: `${owner}/${repo}` })
       .then((r) => {
         setFacts(r.facts);
-        // Private repos aren't added to "recent" (it lives in localStorage) and start with AI off.
-        if (!r.facts.repo.private) rememberRepo(r.facts.repo.owner, r.facts.repo.name);
+        // Private repos are never written to this browser's library (localStorage) and start with AI off.
+        const f = r.facts;
+        if (!f.repo.private) {
+          rememberVisit({
+            fullName: f.repo.fullName, description: f.repo.description ? f.repo.description.slice(0, 200) : null,
+            language: f.languages[0]?.name ?? null, stars: f.repo.stars, sha: f.repo.sha,
+            stack: f.stack.filter((s) => !/TypeScript|ESLint|Prettier|dotenv/i.test(s.name)).slice(0, 5).map((s) => s.name),
+          });
+        }
         setAiAllowed(!r.facts.repo.private || sessionStorage.getItem(`blueprint:ai:${r.facts.repo.fullName.toLowerCase()}`) === "yes");
       })
       .catch((e) => setError(e instanceof ApiError ? { message: e.message, code: e.code } : { message: "Something went wrong." }));
@@ -67,29 +75,30 @@ export function Explorer({ owner, repo }: { owner: string; repo: string }) {
 
   if (error) {
     return (
-      <div className="mx-auto max-w-2xl px-4 py-24 text-center">
-        <p className="font-mono text-xs uppercase tracking-widest text-rose">Couldn&apos;t analyse {owner}/{repo}</p>
-        <p className="mt-3 text-lg">{error.message}</p>
+      <div className="mx-auto max-w-xl px-6 py-24">
+        <p className="font-mono text-[13px] text-faint">{owner}/{repo}</p>
+        <h1 className="mt-2 text-2xl font-medium">Couldn&apos;t analyse this repository</h1>
+        <p className="mt-3 text-muted">{error.message}</p>
         {(error.code === "not_found" || error.code === "no_access") && auth.configured && (
-          <div className="mx-auto mt-6 max-w-md rounded-xl border border-line bg-paper/80 p-5 text-left text-sm">
+          <div className="mt-8 rounded-xl border border-line bg-paper p-5 text-sm">
             <p className="font-medium">Is it a private repository?</p>
             {!auth.user ? (
               <>
-                <p className="mt-1 text-muted">Sign in with GitHub. Blueprint can then read private repos you have access to, if their owner has given Blueprint access.</p>
-                <a href={signInHref()} className="mt-3 inline-block rounded-md bg-cyan px-4 py-2 font-medium text-ink">Sign in with GitHub</a>
+                <p className="mt-1 leading-6 text-muted">Sign in with GitHub. Blueprint can then read private repos you have access to, if their owner has given Blueprint access.</p>
+                <a href={signInHref()} className={`${btnPrimary} mt-4`}>Sign in with GitHub</a>
               </>
             ) : (
               <>
-                <p className="mt-1 text-muted">You&apos;re signed in as <span className="font-mono">@{auth.user.login}</span>. If you own this repo, give Blueprint read-only access to it on GitHub. You choose exactly which repos, and can remove access anytime.</p>
-                <a href={installHref()} className="mt-3 inline-block rounded-md bg-cyan px-4 py-2 font-medium text-ink">Give Blueprint access on GitHub</a>
-                <p className="mt-2 text-xs text-faint">If someone else owns it, they need to do this, and you need access to the repo on GitHub.</p>
+                <p className="mt-1 leading-6 text-muted">You&apos;re signed in as <span className="font-mono">@{auth.user.login}</span>. If you own this repo, give Blueprint read-only access to it on GitHub. You choose exactly which repos, and can remove access anytime.</p>
+                <a href={installHref()} className={`${btnPrimary} mt-4`}>Give Blueprint access on GitHub</a>
+                <p className="mt-3 text-[13px] text-faint">If someone else owns it, they need to do this, and you need access to the repo on GitHub</p>
               </>
             )}
           </div>
         )}
-        <div className="mt-6 flex justify-center gap-3">
-          <button onClick={load} className="rounded-md bg-cyan px-4 py-2 text-sm font-medium text-ink">Try again</button>
-          <Link href="/" className="rounded-md border border-line px-4 py-2 text-sm">Analyse another repo</Link>
+        <div className="mt-8 flex gap-3">
+          <button onClick={load} className={btnSecondary}>Try again</button>
+          <Link href="/" className={btnSecondary}>Analyse another repo</Link>
         </div>
       </div>
     );
@@ -99,25 +108,25 @@ export function Explorer({ owner, repo }: { owner: string; repo: string }) {
   const r = facts.repo;
   return (
     <RepoContext.Provider value={{ owner: r.owner, repo: r.name, sha: r.sha, isPrivate: r.private, aiAllowed }}>
-      <div className="mx-auto max-w-6xl px-4 pb-24 pt-8">
-        <header className="flex flex-wrap items-end justify-between gap-4">
-          <div className="min-w-0">
-            <p className="font-mono text-xs uppercase tracking-[0.16em] text-cyan">Blueprint of</p>
-            <h1 className="mt-1 break-words text-2xl font-semibold sm:text-3xl">
-              <a href={r.url} target="_blank" rel="noopener noreferrer" className="hover:underline">{r.owner}/<span className="text-cyan">{r.name}</span></a>
-            </h1>
-            {r.description && <p className="mt-2 max-w-3xl text-muted">{r.description}</p>}
+      <div className="mx-auto max-w-6xl px-6 pb-24 pt-10">
+        <header className="flex flex-wrap items-start justify-between gap-6">
+          <div className="min-w-0 max-w-3xl">
+            <a href={r.url} target="_blank" rel="noopener noreferrer" className="group block">
+              <span className="block font-mono text-sm text-faint">{r.owner}/</span>
+              <span className="mt-1 block break-words text-3xl font-medium tracking-tight group-hover:underline group-hover:decoration-line-strong group-hover:underline-offset-8">{r.name}</span>
+            </a>
+            {r.description && <p className="mt-3 leading-7 text-muted">{r.description}</p>}
           </div>
-          <dl className="flex gap-5 font-mono text-xs text-muted">
-            <div><dt className="text-faint">stars</dt><dd className="text-chalk">{r.stars.toLocaleString()}</dd></div>
-            <div><dt className="text-faint">files</dt><dd className="text-chalk">{facts.totals.files.toLocaleString()}</dd></div>
-            <div><dt className="text-faint">license</dt><dd className="text-chalk">{r.license ?? "none"}</dd></div>
-            <div><dt className="text-faint">commit</dt><dd className="text-chalk">{r.sha.slice(0, 7)}</dd></div>
-          </dl>
+          <TitleBlock className="w-64" rows={[
+            ["Stars", <span key="s" className="tabular-nums">{r.stars.toLocaleString("en-US")}</span>],
+            ["Files", <span key="f" className="tabular-nums">{facts.totals.files.toLocaleString("en-US")}</span>],
+            ["License", r.license ?? "none"],
+            ["Rev", r.sha.slice(0, 7)],
+          ]} />
         </header>
 
         {r.private && (
-          <div className="mt-5 rounded-xl border border-amber/40 bg-amber/5 p-4 text-sm">
+          <div className="mt-6 rounded-xl border border-amber/25 bg-amber/5 p-4 text-sm">
             <p className="font-medium text-amber">Private repository</p>
             <p className="mt-1 text-muted">
               Only people with access on GitHub can open this page. Blueprint read it with your own GitHub sign-in, and doesn&apos;t
@@ -129,19 +138,19 @@ export function Explorer({ owner, repo }: { owner: string; repo: string }) {
                 sessionStorage.setItem(`blueprint:ai:${r.fullName.toLowerCase()}`, e.target.checked ? "yes" : "no");
               }} />
               <span>
-                <span className="text-chalk">Use AI explanations for this repo.</span>{" "}
+                <span className="text-chalk">Use AI explanations for this repo</span>{" "}
                 <span className="text-muted">Each AI request sends excerpts of this private code to the AI provider (Groq, or Anthropic if you use your own key). Answers aren&apos;t stored by Blueprint. Leave it off to see only what&apos;s computed from the code.</span>
               </span>
             </label>
           </div>
         )}
 
-        <nav id="tab-top" aria-label="Sections" className="sticky top-0 z-20 -mx-4 mt-6 overflow-x-auto border-b border-line bg-ink/90 px-4 backdrop-blur">
+        <nav id="tab-top" aria-label="Sections" className="sticky top-14 z-20 -mx-6 mt-8 overflow-x-auto border-b border-line bg-ink/90 px-6 backdrop-blur">
           <ul className="flex min-w-max gap-1" role="tablist">
             {TABS.map((t) => (
               <li key={t.id}>
                 <button role="tab" aria-selected={tab === t.id} onClick={() => go(t.id)}
-                  className={`border-b-2 px-3 py-3 text-sm transition-colors ${tab === t.id ? "border-cyan text-chalk" : "border-transparent text-muted hover:text-chalk"}`}>
+                  className={`-mb-px h-11 border-b px-3 text-sm transition-colors duration-150 ${tab === t.id ? "border-chalk text-chalk" : "border-transparent text-muted hover:text-chalk"}`}>
                   {t.label}
                 </button>
               </li>
@@ -149,7 +158,7 @@ export function Explorer({ owner, repo }: { owner: string; repo: string }) {
           </ul>
         </nav>
 
-        <div className="mt-6" role="tabpanel">
+        <div className="mt-8" role="tabpanel">
           {tab === "overview" && <OverviewTab facts={facts} />}
           {tab === "architecture" && <ArchitectureTab facts={facts} />}
           {tab === "backend" && <BackendTab facts={facts} />}
@@ -174,12 +183,17 @@ function Loading({ owner, repo }: { owner: string; repo: string }) {
     return () => clearInterval(t);
   }, [steps.length]);
   return (
-    <div className="mx-auto max-w-xl px-4 py-24" aria-live="polite">
-      <p className="font-mono text-xs uppercase tracking-widest text-cyan">Analysing {owner}/{repo}</p>
-      <ol className="mt-6 space-y-3">
+    <div className="mx-auto max-w-xl px-6 py-24" aria-live="polite">
+      <p className="font-mono text-[13px] text-faint">{owner}/</p>
+      <p className="mt-1 text-2xl font-medium">{repo}</p>
+      <ol className="mt-8 space-y-3">
         {steps.map((s, n) => (
-          <li key={s} className={`flex items-center gap-3 text-sm ${n <= i ? "text-chalk" : "text-faint"}`}>
-            <span className={`h-2 w-2 rounded-full ${n < i ? "bg-mint" : n === i ? "animate-pulse bg-cyan" : "bg-line"}`} />
+          <li key={s} className={`flex items-center gap-3 text-sm transition-colors duration-300 ${n <= i ? "text-chalk" : "text-faint"}`}>
+            <span className="flex w-4 justify-center" aria-hidden>
+              {n < i ? <Check size={14} strokeWidth={1.5} className="text-mint" />
+                : n === i ? <span className="h-3 w-3 animate-spin rounded-full border border-faint border-t-cyan" />
+                : <span className="h-1 w-1 rounded-full bg-faint" />}
+            </span>
             {s}
           </li>
         ))}

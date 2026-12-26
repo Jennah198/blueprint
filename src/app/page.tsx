@@ -1,96 +1,128 @@
 import Link from "next/link";
+import { HeroSheet } from "@/components/HeroSheet";
 import { PrivateRepoButtons } from "@/components/PrivateRepoButtons";
+import { RepoCard } from "@/components/RepoCard";
 import { RepoForm } from "@/components/RepoForm";
+import { listExplored } from "@/lib/server/explore";
 
 const EXAMPLES = [
-  { repo: "fastapi/full-stack-fastapi-template", note: "FastAPI + React + PostgreSQL" },
-  { repo: "shadcn-ui/taxonomy", note: "Next.js app with Prisma and auth" },
+  { repo: "fastapi/full-stack-fastapi-template", note: "FastAPI, React, PostgreSQL" },
+  { repo: "shadcn-ui/taxonomy", note: "Next.js, Prisma, auth" },
   { repo: "gothinkster/node-express-realworld-example-app", note: "Express REST API" },
   { repo: "excalidraw/excalidraw", note: "Large React frontend" },
 ];
 
 const FEATURES = [
-  { k: "01", t: "Building blocks", d: "Every framework, database and service the project uses, each with a one-line explanation of what it is." },
-  { k: "02", t: "Architecture diagrams", d: "How the parts connect, drawn automatically, plus a request traced step by step through the system." },
-  { k: "03", t: "Backend & frontend", d: "Routes and endpoints, pages and components, and how they're layered and talk to each other." },
-  { k: "04", t: "Schema", d: "Entity-relationship diagrams read straight from Prisma, SQL, Django, SQLAlchemy or Mongoose models." },
-  { k: "05", t: "Decisions", d: "Why it was built this way: the choices, the alternatives, and what each trade-off costs." },
-  { k: "06", t: "Security, taught", d: "Automatic checks for leaked secrets and risky patterns, each with a short lesson on the principle behind it." },
-  { k: "07", t: "Ask & re-derive", d: "Ask anything about the code, or rebuild the design yourself by answering a tutor's questions." },
-  { k: "08", t: "Interview prep", d: "A 30-second pitch, likely questions with strong answers, and a mock interviewer who scores you." },
+  { t: "Building blocks", d: "Every framework, database and service the project uses, each with a line on what it is." },
+  { t: "Architecture diagrams", d: "How the parts connect, drawn from the code, plus one request traced through the system." },
+  { t: "Backend and frontend", d: "Routes and endpoints, pages and components, and how they're layered." },
+  { t: "Schema", d: "Entity-relationship diagrams read from Prisma, SQL, Django, SQLAlchemy, SQLModel or Mongoose." },
+  { t: "Decisions", d: "Why it was built this way: the choices, the alternatives and what each trade-off costs." },
+  { t: "Security, taught", d: "Checks for leaked secrets and risky patterns, each with a short lesson on the principle." },
+  { t: "Ask and re-derive", d: "Ask anything about the code, or rebuild the design yourself by answering a tutor's questions." },
+  { t: "Interview prep", d: "A 30-second pitch, likely questions with strong answers, and a mock interviewer who scores you." },
 ];
+
+function ago(ts: number) {
+  const m = Math.max(1, Math.round((Date.now() - ts) / 60000));
+  return m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
+}
 
 export default async function Home({ searchParams }: { searchParams: Promise<{ auth?: string }> }) {
   const { auth } = await searchParams;
+  const explored = await listExplored(6);
   return (
-    <div className="mx-auto max-w-6xl px-4">
+    <div className="mx-auto max-w-6xl px-6">
       {(auth === "failed" || auth === "unavailable") && (
-        <p role="alert" className="mt-6 rounded-lg border border-amber/40 bg-amber/10 p-3 text-sm text-amber">
-          {auth === "failed" ? "GitHub sign-in didn't complete. Please try again." : "Private repositories aren't set up on this server yet."}
+        <p role="alert" className="mt-6 rounded-lg border border-amber/30 bg-amber/5 p-3 text-sm text-amber">
+          {auth === "failed" ? "GitHub sign-in didn't complete. Please try again" : "Private repositories aren't set up on this server yet"}
         </p>
       )}
-      <section className="pb-14 pt-16 sm:pt-24">
-        <p className="font-mono text-xs uppercase tracking-[0.2em] text-cyan">For curious builders & interview prep</p>
-        <h1 className="mt-4 max-w-3xl text-4xl font-semibold leading-[1.1] tracking-tight sm:text-5xl">
-          See how any GitHub project is <span className="text-cyan">actually built</span>.
-        </h1>
-        <p className="mt-5 max-w-2xl text-lg leading-relaxed text-muted">
-          Paste a public repository. Blueprint maps its stack, architecture, schema, backend, frontend and security from the code
-          itself, then explains the <em>why</em> and helps you rehearse talking about it.
-        </p>
-        <div className="mt-8 max-w-2xl"><RepoForm autoFocus /></div>
-        <div className="mt-6 flex flex-wrap gap-2">
-          {EXAMPLES.map((e) => (
-            <Link key={e.repo} href={`/r/${e.repo}`} className="group rounded-lg border border-line bg-paper/60 px-3 py-2 hover:border-cyan">
-              <span className="block font-mono text-xs text-chalk group-hover:text-cyan">{e.repo}</span>
-              <span className="block text-[0.7rem] text-faint">{e.note}</span>
-            </Link>
-          ))}
-        </div>
-      </section>
 
-      <section className="border-t border-line py-14">
-        <h2 className="font-mono text-xs uppercase tracking-[0.2em] text-faint">What you get</h2>
-        <ul className="mt-6 grid gap-px overflow-hidden rounded-xl border border-line bg-line sm:grid-cols-2 lg:grid-cols-4">
-          {FEATURES.map((f) => (
-            <li key={f.k} className="bg-paper p-5">
-              <p className="font-mono text-xs text-cyan">{f.k}</p>
-              <h3 className="mt-2 font-medium">{f.t}</h3>
-              <p className="mt-2 text-sm leading-relaxed text-muted">{f.d}</p>
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <section className="border-t border-line py-14">
-        <div className="grid gap-6 md:grid-cols-[1fr_auto] md:items-center">
-          <div>
-            <h2 className="text-xl font-semibold">Private repos too, with the owner&apos;s permission</h2>
-            <p className="mt-3 max-w-2xl text-sm leading-relaxed text-muted">
-              Sign in with GitHub, then let Blueprint read the specific repos you choose. Access is read-only, you can remove it
-              anytime in your GitHub settings, and a private repo&apos;s breakdown is only shown to people who can open that repo on
-              GitHub. Nothing about it is saved or shared, and AI stays off until you turn it on for that repo.
-            </p>
-          </div>
-          <PrivateRepoButtons />
-        </div>
-      </section>
-
-      <section className="grid gap-8 border-t border-line py-14 md:grid-cols-2">
+      <section className="grid items-center gap-12 pb-20 pt-16 lg:min-h-[calc(100vh-57px)] lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:py-16">
         <div>
-          <h2 className="text-xl font-semibold">Facts first, AI second</h2>
-          <p className="mt-3 text-sm leading-relaxed text-muted">
-            The stack, routes, schema, environment variables, security checks and diagrams are computed directly from the code:
-            instant, free and never invented. AI is used only to <em>explain</em>, and every explanation links to the files it
-            came from so you can check it. Each item is labelled <span className="text-mint">from the code</span> or <span className="text-violet">AI explanation</span>.
+          <h1 className="text-[2.5rem] font-medium leading-[1.05] tracking-[-0.03em] sm:text-6xl">
+            Read any GitHub project like its architect
+          </h1>
+          <p className="mt-6 max-w-xl text-lg leading-8 text-muted">
+            Paste a repository and get its stack, architecture, schema, backend, frontend and security worked out from the code,
+            then the reasons behind it and practice explaining it in an interview.
+          </p>
+          <div className="mt-8 max-w-xl"><RepoForm autoFocus /></div>
+          <p className="mt-6 flex flex-wrap gap-x-4 gap-y-2 text-[13px] text-faint">
+            <span>Try</span>
+            {EXAMPLES.slice(0, 3).map((e) => (
+              <Link key={e.repo} href={`/r/${e.repo}`} title={e.note} className="font-mono text-muted transition-colors duration-150 hover:text-chalk">{e.repo.split("/")[1]}</Link>
+            ))}
+          </p>
+        </div>
+        <HeroSheet />
+      </section>
+
+      <section className="border-t border-line py-20">
+        <div className="grid gap-12 lg:grid-cols-[minmax(0,4fr)_minmax(0,8fr)]">
+          <div>
+            <h2 className="text-2xl font-medium tracking-tight">What a breakdown covers</h2>
+            <p className="mt-3 text-muted">Ten tabs per repository. The structure is computed; the explanations are written on request.</p>
+          </div>
+          <dl className="grid gap-x-10 sm:grid-cols-2">
+            {FEATURES.map((f) => (
+              <div key={f.t} className="border-t border-line py-5">
+                <dt className="font-medium">{f.t}</dt>
+                <dd className="mt-1 text-sm leading-6 text-muted">{f.d}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      </section>
+
+      {explored.length > 0 && (
+        <section className="border-t border-line py-20">
+          <div className="flex items-end justify-between gap-4">
+            <div>
+              <h2 className="text-2xl font-medium tracking-tight">Recently explored</h2>
+              <p className="mt-2 text-muted">Public repositories other people have broken down here</p>
+            </div>
+            <Link href="/explore" className="text-sm text-muted underline decoration-line-strong underline-offset-4 transition-colors duration-150 hover:text-chalk">See all</Link>
+          </div>
+          <ul className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {explored.map((i) => (
+              <RepoCard key={i.fullName} {...i} meta={<><span>{i.stars.toLocaleString("en-US")} stars</span><span>{ago(i.at)}</span></>} />
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <section className="border-t border-line py-20">
+        <div className="grid gap-8 lg:grid-cols-[minmax(0,4fr)_minmax(0,8fr)]">
+          <h2 className="text-2xl font-medium tracking-tight">Private repos, with the owner&apos;s permission</h2>
+          <div>
+            <p className="max-w-2xl leading-7 text-muted">
+              Sign in with GitHub, then let Blueprint read the repos you choose. Access is read-only, you can remove it anytime in
+              your GitHub settings, and a private repo&apos;s breakdown is shown only to people who can open that repo on GitHub.
+              Nothing about it is saved or shared, and AI stays off until you turn it on for that repo.
+            </p>
+            <div className="mt-6"><PrivateRepoButtons /></div>
+          </div>
+        </div>
+      </section>
+
+      <section className="grid gap-12 border-t border-line py-20 md:grid-cols-2">
+        <div>
+          <h2 className="text-xl font-medium">Facts first, AI second</h2>
+          <p className="mt-3 leading-7 text-muted">
+            The stack, routes, schema, environment variables, security checks and diagrams are computed from the code: instant,
+            free and never invented. AI only explains, and every explanation links to the files it came from. Each block says
+            whether it is <span className="whitespace-nowrap text-chalk"><span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-mint align-middle" />from the code</span> or
+            an <span className="whitespace-nowrap text-chalk"><span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-violet align-middle" />AI explanation</span>.
           </p>
         </div>
         <div>
-          <h2 className="text-xl font-semibold">Free to use</h2>
-          <p className="mt-3 text-sm leading-relaxed text-muted">
-            The automatic analysis is always free. AI explanations use a shared daily allowance, and explanations are saved per
-            commit, so popular repos cost nothing to read. For more, add your own free Groq key or an Anthropic key in settings;
-            it stays in your browser. <Link href="/about" className="text-cyan underline">How keys are handled</Link>.
+          <h2 className="text-xl font-medium">Free to use</h2>
+          <p className="mt-3 leading-7 text-muted">
+            The automatic analysis is always free. AI explanations use a shared daily allowance and are saved per commit, so
+            popular repos cost nothing to read. For more, add your own free Groq key or an Anthropic key in settings; it stays in
+            your browser. <Link href="/about" className="text-chalk underline decoration-line-strong underline-offset-4 hover:decoration-chalk">How keys are handled</Link>
           </p>
         </div>
       </section>

@@ -35,7 +35,7 @@ export function OverviewTab({ facts }: { facts: Facts }) {
                   <ol className="space-y-2">
                     {d.howItWorks.map((step, i) => (
                       <li key={i} className="flex gap-3 text-sm leading-relaxed">
-                        <span className="mt-0.5 font-mono text-xs text-cyan">{String(i + 1).padStart(2, "0")}</span><span>{step}</span>
+                        <span className="mt-0.5 font-mono text-xs tabular-nums text-faint">{String(i + 1).padStart(2, "0")}</span><span>{step}</span>
                       </li>
                     ))}
                   </ol>
@@ -57,7 +57,7 @@ export function OverviewTab({ facts }: { facts: Facts }) {
                 <Panel kicker="Concepts to know">
                   <dl className="grid gap-4 sm:grid-cols-2">
                     {d.keyConcepts.map((c, i) => (
-                      <div key={i}><dt className="text-sm font-medium text-cyan">{c.term}</dt><dd className="mt-1 text-sm text-muted">{c.explanation}</dd></div>
+                      <div key={i}><dt className="text-sm font-medium text-chalk">{c.term}</dt><dd className="mt-1 text-sm text-muted">{c.explanation}</dd></div>
                     ))}
                   </dl>
                 </Panel>
@@ -80,7 +80,7 @@ export function OverviewTab({ facts }: { facts: Facts }) {
             <div className="space-y-5">
               {groups.map(([cat, items]) => (
                 <div key={cat}>
-                  <h4 className="font-mono text-[0.7rem] uppercase tracking-wider text-faint">{cat}</h4>
+                  <h4 className="text-xs text-faint">{cat}</h4>
                   <ul className="mt-2 grid gap-2 sm:grid-cols-2">
                     {items.map((s) => (
                       <li key={s.id} className="rounded-lg border border-line bg-ink/40 p-3">
@@ -137,7 +137,7 @@ export function ArchitectureTab({ facts }: { facts: Facts }) {
   return (
     <div className="space-y-6">
       <div className="space-y-3">
-        <div className="flex items-center justify-between"><h2 className="text-lg font-semibold">How the parts connect</h2><SourceTag kind="code" /></div>
+        <div className="flex items-center justify-between"><h2 className="text-lg font-medium">How the parts connect</h2><SourceTag kind="code" /></div>
         {facts.architecture.nodes.length > 1
           ? <Mermaid code={code} title="System overview (from the code)" />
           : <Empty>Not enough was detected to draw the system automatically. Try the AI explanation below.</Empty>}
@@ -149,7 +149,7 @@ export function ArchitectureTab({ facts }: { facts: Facts }) {
           <ul className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
             {facts.dirs.slice(0, 24).map((d) => (
               <li key={d.path} className="flex items-baseline gap-2 text-sm">
-                <span className="font-mono text-[0.8rem] text-cyan">{d.path}/</span>
+                <span className="font-mono text-[0.8rem] text-chalk">{d.path}/</span>
                 <span className="truncate text-muted">{d.role}</span>
                 <span className="ml-auto shrink-0 font-mono text-[0.7rem] text-faint">{d.files}</span>
               </li>

@@ -6,23 +6,31 @@ import { githubFile } from "@/lib/client";
 export type RepoCtx = { owner: string; repo: string; sha: string; isPrivate: boolean; aiAllowed: boolean };
 export const RepoContext = createContext<RepoCtx>({ owner: "", repo: "", sha: "", isPrivate: false, aiAllowed: true });
 
+/** Shared button looks: one primary (off-white on ink), one secondary (raised surface + hairline). */
+export const btnPrimary =
+  "inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-chalk px-4 text-sm font-medium text-ink shadow-[inset_0_1px_0_rgb(255_255_255/0.4)] transition-[background-color,transform] duration-150 hover:bg-white active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40";
+export const btnSecondary =
+  "inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-line-strong bg-paper-2 px-4 text-sm text-chalk transition-[background-color,border-color,transform] duration-150 hover:border-faint/60 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40";
+export const btnQuiet =
+  "inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-xs text-muted transition-colors duration-150 hover:bg-paper-2 hover:text-chalk";
+
 export function FileLink({ path, className = "" }: { path: string; className?: string }) {
   const { owner, repo, sha } = useContext(RepoContext);
   if (!path) return null;
   return (
     <a href={githubFile(owner, repo, sha, path)} target="_blank" rel="noopener noreferrer"
-      className={`break-all font-mono text-[0.8rem] text-cyan hover:underline ${className}`}>{path}</a>
+      className={`break-all font-mono text-[0.8rem] text-muted underline decoration-line-strong underline-offset-4 transition-colors duration-150 hover:text-cyan hover:decoration-cyan/50 ${className}`}>{path}</a>
   );
 }
 
 export function Panel({ title, kicker, children, className = "", right }: { title?: string; kicker?: string; children: React.ReactNode; className?: string; right?: React.ReactNode }) {
   return (
-    <section className={`rounded-xl border border-line bg-paper/80 p-5 ${className}`}>
-      {(title || kicker) && (
-        <header className="mb-3 flex items-start justify-between gap-3">
+    <section className={`rounded-xl border border-line bg-paper p-5 ${className}`}>
+      {(title || kicker || right) && (
+        <header className="mb-4 flex items-start justify-between gap-3">
           <div>
-            {kicker && <p className="font-mono text-[0.7rem] uppercase tracking-[0.14em] text-cyan">{kicker}</p>}
-            {title && <h3 className="text-base font-semibold">{title}</h3>}
+            {kicker && <p className="text-[13px] text-faint">{kicker}</p>}
+            {title && <h3 className="mt-0.5 text-[15px] font-medium">{title}</h3>}
           </div>
           {right}
         </header>
@@ -33,24 +41,51 @@ export function Panel({ title, kicker, children, className = "", right }: { titl
 }
 
 const TONES = {
-  high: "border-rose/50 bg-rose/10 text-rose",
-  medium: "border-amber/50 bg-amber/10 text-amber",
-  low: "border-cyan/40 bg-cyan/10 text-cyan",
-  info: "border-line-strong bg-paper-2 text-muted",
-  good: "border-mint/40 bg-mint/10 text-mint",
-  plain: "border-line bg-paper-2 text-muted",
+  high: "bg-rose/12 text-rose",
+  medium: "bg-amber/12 text-amber",
+  low: "bg-cyan/10 text-cyan",
+  info: "bg-paper-2 text-muted",
+  good: "bg-mint/12 text-mint",
+  plain: "bg-paper-2 text-muted",
 } as const;
 
 export function Badge({ tone = "plain", children }: { tone?: keyof typeof TONES; children: React.ReactNode }) {
-  return <span className={`inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[0.68rem] uppercase tracking-wide ${TONES[tone]}`}>{children}</span>;
+  return <span className={`inline-flex h-5 items-center rounded px-1.5 font-mono text-[11px] ${TONES[tone]}`}>{children}</span>;
 }
 
+/** Where a block comes from: computed from the code, or written by an AI. A status dot, not a pill. */
 export function SourceTag({ kind }: { kind: "code" | "ai" }) {
-  return kind === "code"
-    ? <span title="Worked out directly from the code. No AI involved." className="font-mono text-[0.65rem] uppercase tracking-wider text-mint">● from the code</span>
-    : <span title="Written by an AI from the code. Check important claims against the linked files." className="font-mono text-[0.65rem] uppercase tracking-wider text-violet">● AI explanation</span>;
+  return (
+    <span title={kind === "code" ? "Worked out directly from the code. No AI involved." : "Written by an AI from the code. Check important claims against the linked files."}
+      className="inline-flex items-center gap-1.5 text-xs text-faint">
+      <span className={`h-1.5 w-1.5 rounded-full ${kind === "code" ? "bg-mint" : "bg-violet"}`} aria-hidden />
+      {kind === "code" ? "From the code" : "AI explanation"}
+    </span>
+  );
 }
 
 export function Empty({ children }: { children: React.ReactNode }) {
-  return <p className="rounded-lg border border-dashed border-line p-4 text-sm text-muted">{children}</p>;
+  return <p className="rounded-lg border border-dashed border-line-strong p-4 text-sm text-muted">{children}</p>;
+}
+
+/**
+ * The signature: an engineer's title block, the little table in the corner of a technical drawing that
+ * says what the drawing is and where it came from.
+ */
+export function TitleBlock({ rows, className = "" }: { rows: [string, React.ReactNode][]; className?: string }) {
+  return (
+    <dl className={`grid grid-cols-[auto_1fr] overflow-hidden rounded-md border border-line-strong font-mono text-[11px] leading-4 ${className}`}>
+      {rows.map(([k, v], i) => (
+        <div key={k} className={`contents ${i > 0 ? "[&>*]:border-t [&>*]:border-line" : ""}`}>
+          <dt className="border-r border-line px-2 py-1 text-faint">{k}</dt>
+          <dd className="min-w-0 truncate px-2 py-1 text-muted">{v}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** A short numbered marker for ordered steps, in the meta colour. */
+export function StepNo({ n }: { n: number }) {
+  return <span className="mt-0.5 w-6 shrink-0 font-mono text-xs tabular-nums text-faint">{String(n).padStart(2, "0")}</span>;
 }

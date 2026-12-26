@@ -33,9 +33,8 @@ const SECURITY = [
 
 export default function LearnPage() {
   return (
-    <div className="mx-auto max-w-3xl px-4 py-14">
-      <p className="font-mono text-xs uppercase tracking-[0.2em] text-cyan">Guide</p>
-      <h1 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">How to read a codebase</h1>
+    <div className="mx-auto max-w-3xl px-6 pb-24 pt-12">
+      <h1 className="text-3xl font-medium tracking-tight sm:text-4xl">How to read a codebase</h1>
       <p className="mt-4 text-lg leading-relaxed text-muted">
         Whether you&apos;re joining a team, studying an open-source project, or explaining something you built with AI, the method is
         the same. Blueprint automates the first steps so you can spend your time on the ones that build understanding.
@@ -44,28 +43,28 @@ export default function LearnPage() {
       <ol className="mt-10 space-y-6">
         {STEPS.map((s, i) => (
           <li key={s.t} className="flex gap-4">
-            <span className="mt-1 font-mono text-sm text-cyan">{String(i + 1).padStart(2, "0")}</span>
+            <span className="mt-1 font-mono text-sm tabular-nums text-faint">{String(i + 1).padStart(2, "0")}</span>
             <div><h2 className="font-medium">{s.t}</h2><p className="mt-1 text-sm leading-relaxed text-muted">{s.d}</p></div>
           </li>
         ))}
       </ol>
 
-      <h2 id="security" className="mt-16 text-2xl font-semibold tracking-tight">The security mindset</h2>
+      <h2 id="security" className="mt-16 text-2xl font-medium tracking-tight">The security mindset</h2>
       <p className="mt-3 leading-relaxed text-muted">
-        Security isn&apos;t a feature you add at the end; it&apos;s a way of reading code. For every part of a system, ask: <em>what
-        does this trust, and what if that trust is wrong?</em> These ten habits cover most real-world incidents in student and
+        Security isn&apos;t a feature you add at the end; it&apos;s a way of reading code. For every part of a system, ask: what
+        does this trust, and what if that trust is wrong? These ten habits cover most real-world incidents in student and
         startup projects.
       </p>
       <dl className="mt-8 grid gap-4 sm:grid-cols-2">
         {SECURITY.map((s) => (
           <div key={s.t} className="rounded-xl border border-line bg-paper/80 p-4">
-            <dt className="text-sm font-medium text-cyan">{s.t}</dt>
+            <dt className="text-sm font-medium text-chalk">{s.t}</dt>
             <dd className="mt-2 text-sm leading-relaxed text-muted">{s.d}</dd>
           </div>
         ))}
       </dl>
 
-      <h2 className="mt-16 text-2xl font-semibold tracking-tight">Talking about a project in an interview</h2>
+      <h2 className="mt-16 text-2xl font-medium tracking-tight">Talking about a project in an interview</h2>
       <ul className="mt-4 list-disc space-y-2 pl-5 text-sm leading-relaxed text-muted">
         <li><strong className="text-chalk">Open with the problem</strong> and who it&apos;s for, in two sentences, before any technology.</li>
         <li><strong className="text-chalk">Draw the architecture</strong> and trace one request through it.</li>
@@ -77,7 +76,7 @@ export default function LearnPage() {
       <div className="mt-14 rounded-xl border border-cyan/40 bg-cyan/5 p-6">
         <p className="font-medium">Try it on a real project</p>
         <p className="mt-1 text-sm text-muted">Paste any public repository, including your own, and work through the tabs in order.</p>
-        <Link href="/" className="mt-4 inline-block rounded-md bg-cyan px-4 py-2 text-sm font-medium text-ink">Analyse a repo</Link>
+        <Link href="/" className="mt-4 inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-chalk px-4 text-sm font-medium text-ink shadow-[inset_0_1px_0_rgb(255_255_255/0.4)] transition-[background-color,transform] duration-150 hover:bg-white active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40">Analyse a repo</Link>
       </div>
     </div>
   );

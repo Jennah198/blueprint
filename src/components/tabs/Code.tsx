@@ -25,7 +25,7 @@ function RouteTable({ routes }: { routes: Facts["routes"] }) {
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-sm">
-        <thead><tr className="text-left font-mono text-[0.7rem] uppercase tracking-wider text-faint"><th className="py-2 pr-3">Method</th><th className="py-2 pr-3">Path</th><th className="py-2">File</th></tr></thead>
+        <thead><tr className="text-left text-xs text-faint"><th className="py-2 pr-3">Method</th><th className="py-2 pr-3">Path</th><th className="py-2">File</th></tr></thead>
         <tbody className="divide-y divide-line">
           {routes.map((r, i) => (
             <tr key={i}>
@@ -71,7 +71,7 @@ export function BackendTab({ facts }: { facts: Facts }) {
                 <ol className="space-y-3">
                   {d.layers.map((l, i) => (
                     <li key={i} className="flex gap-3">
-                      <span className="font-mono text-xs text-cyan">{String(i + 1).padStart(2, "0")}</span>
+                      <span className="font-mono text-xs tabular-nums text-faint">{String(i + 1).padStart(2, "0")}</span>
                       <div><p className="text-sm font-medium">{l.name}</p><p className="text-sm text-muted">{l.responsibility}</p>
                         {l.files.length > 0 && <p className="mt-1 flex flex-wrap gap-x-3">{l.files.map((f) => <FileLink key={f} path={f} />)}</p>}</div>
                     </li>
@@ -84,7 +84,7 @@ export function BackendTab({ facts }: { facts: Facts }) {
                 <ul className="divide-y divide-line">
                   {d.endpoints.map((e, i) => (
                     <li key={i} className="py-2 text-sm first:pt-0">
-                      <span className="mr-2 font-mono text-xs text-cyan">{e.method}</span><span className="font-mono text-[0.8rem]">{e.path}</span>
+                      <span className="mr-2 font-mono text-xs text-muted">{e.method}</span><span className="font-mono text-[0.8rem]">{e.path}</span>
                       <p className="text-muted">{e.purpose} {e.file && <FileLink path={e.file} className="ml-1" />}</p>
                     </li>
                   ))}
@@ -129,7 +129,7 @@ export function FrontendTab({ facts }: { facts: Facts }) {
             {d.screens.length > 0 && (
               <Panel kicker="Screens">
                 <ul className="divide-y divide-line">{d.screens.map((s, i) => (
-                  <li key={i} className="py-2 text-sm first:pt-0"><span className="font-mono text-[0.8rem] text-cyan">{s.route}</span> <span className="text-muted">— {s.purpose}</span> {s.file && <FileLink path={s.file} className="ml-1" />}</li>
+                  <li key={i} className="py-2 text-sm first:pt-0"><span className="font-mono text-[0.8rem] text-chalk">{s.route}</span> <span className="text-muted">— {s.purpose}</span> {s.file && <FileLink path={s.file} className="ml-1" />}</li>
                 ))}</ul>
               </Panel>
             )}
@@ -160,7 +160,7 @@ export function DataTab({ facts }: { facts: Facts }) {
     <div className="space-y-6">
       {dbs.length > 0 && <div className="flex flex-wrap gap-2">{dbs.map((s) => <span key={s.id} title={s.what} className="rounded-md border border-line bg-paper px-2 py-1 text-xs">{s.name}</span>)}</div>}
       <div className="space-y-3">
-        <div className="flex items-center justify-between"><h2 className="text-lg font-semibold">Schema</h2><SourceTag kind="code" /></div>
+        <div className="flex items-center justify-between"><h2 className="text-lg font-medium">Schema</h2><SourceTag kind="code" /></div>
         {dm.entities.length ? (
           <>
             <Mermaid code={code} title={`Entity relationships · ${dm.entities.length} entities`} />
@@ -194,7 +194,7 @@ export function DataTab({ facts }: { facts: Facts }) {
               {d.entities.length > 0 && (
                 <Panel kicker="What each entity is for">
                   <dl className="grid gap-3 sm:grid-cols-2">{d.entities.map((e, i) => (
-                    <div key={i}><dt className="text-sm font-medium text-cyan">{e.name}</dt><dd className="text-sm text-muted">{e.purpose}</dd></div>
+                    <div key={i}><dt className="text-sm font-medium text-chalk">{e.name}</dt><dd className="text-sm text-muted">{e.purpose}</dd></div>
                   ))}</dl>
                 </Panel>
               )}

@@ -30,12 +30,12 @@ export function AuthButton() {
   const { configured, user, loading, signOut } = useAuth();
   if (loading || !configured) return null;
   if (!user) {
-    return <a href={signInHref()} className="rounded-md border border-line px-3 py-1.5 text-xs text-muted hover:border-line-strong hover:text-chalk">Sign in with GitHub</a>;
+    return <a href={signInHref()} className="inline-flex h-8 items-center rounded-md px-2 text-[13px] text-muted transition-colors duration-150 hover:text-chalk">Sign in</a>;
   }
   return (
-    <span className="flex items-center gap-2 text-xs text-muted">
+    <span className="flex items-center gap-2 text-[13px] text-muted">
       <span className="hidden font-mono sm:inline">@{user.login}</span>
-      <button onClick={signOut} className="rounded-md border border-line px-2 py-1 hover:border-line-strong hover:text-chalk">Sign out</button>
+      <button onClick={signOut} className="inline-flex h-8 items-center rounded-md px-2 transition-colors duration-150 hover:text-chalk">Sign out</button>
     </span>
   );
 }

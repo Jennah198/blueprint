@@ -32,13 +32,13 @@ const KIND_CLASS: Record<string, string> = {
 };
 
 const CLASS_DEFS = [
-  "classDef user fill:#13324d,stroke:#7dd3fc,color:#e0f2fe",
-  "classDef client fill:#0f3a4a,stroke:#22d3ee,color:#ecfeff",
-  "classDef server fill:#1e2f5c,stroke:#818cf8,color:#eef2ff",
-  "classDef worker fill:#2a2550,stroke:#a78bfa,color:#f5f3ff",
-  "classDef data fill:#123a2f,stroke:#34d399,color:#ecfdf5",
-  "classDef ext fill:#3a2a14,stroke:#fbbf24,color:#fffbeb",
-  "classDef ai fill:#3b1d3a,stroke:#f472b6,color:#fdf2f8",
+  "classDef user fill:#11141c,stroke:#a3a9b8,stroke-width:1.5px,color:#eef0f5",
+  "classDef client fill:#11141c,stroke:#62b6ff,stroke-width:1.5px,color:#eef0f5",
+  "classDef server fill:#11141c,stroke:#62b6ff,stroke-width:1.5px,color:#eef0f5",
+  "classDef worker fill:#11141c,stroke:#a99bff,stroke-width:1.5px,color:#eef0f5",
+  "classDef data fill:#11141c,stroke:#4cc38a,stroke-width:1.5px,color:#eef0f5",
+  "classDef ext fill:#11141c,stroke:#e8a64a,stroke-width:1.5px,color:#eef0f5",
+  "classDef ai fill:#11141c,stroke:#d989c5,stroke-width:1.5px,color:#eef0f5",
 ];
 
 export function flowchart(nodes: DNode[], edges: DEdge[], direction: "LR" | "TD" = "LR"): string {

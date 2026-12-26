@@ -3,6 +3,7 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import type { Facts } from "@/lib/analyze";
 import { api, ApiError } from "@/lib/client";
+import { loadChat, saveChat } from "@/lib/memory";
 import { AiBlock } from "../AiBlock";
 import { Markdown } from "../Markdown";
 import { useSettings } from "../Settings";
@@ -17,13 +18,16 @@ function Chat({ mode, placeholder, suggestions, startLabel }: { mode: Mode; plac
   const { owner, repo, isPrivate, aiAllowed } = useContext(RepoContext);
   const { settings, open } = useSettings();
   const key = `${owner}/${repo}:${mode}`;
-  const [msgs, setMsgs] = useState<Msg[]>(() => chats.get(key) ?? []);
+  const [msgs, setMsgs] = useState<Msg[]>(() => chats.get(key) ?? (isPrivate ? [] : loadChat(`${owner}/${repo}`, mode)));
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const end = useRef<HTMLDivElement>(null);
 
-  useEffect(() => { chats.set(key, msgs); }, [key, msgs]);
+  useEffect(() => {
+    chats.set(key, msgs);
+    if (!isPrivate) saveChat(`${owner}/${repo}`, mode, msgs); // private conversations stay in this page only
+  }, [key, msgs, isPrivate, owner, repo, mode]);
   useEffect(() => { if (msgs.length) end.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }); }, [msgs.length, busy]);
 
   const send = async (text: string) => {
@@ -51,15 +55,15 @@ function Chat({ mode, placeholder, suggestions, startLabel }: { mode: Mode; plac
   const visible = msgs.filter((m, i) => !(i === 0 && m.role === "user" && m.content === START));
 
   return (
-    <div className="rounded-xl border border-line bg-paper/80">
+    <div className="rounded-xl border border-line bg-paper">
       <div className="max-h-[60vh] min-h-48 space-y-4 overflow-y-auto p-5" aria-live="polite">
         {!visible.length && !busy && (
           <div className="py-6 text-center">
             {startLabel ? (
-              <button onClick={() => send(START)} className="rounded-md bg-cyan px-4 py-2 text-sm font-medium text-ink">{startLabel}</button>
+              <button onClick={() => send(START)} className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-chalk px-4 text-sm font-medium text-ink shadow-[inset_0_1px_0_rgb(255_255_255/0.4)] transition-[background-color,transform] duration-150 hover:bg-white active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40">{startLabel}</button>
             ) : suggestions?.length ? (
               <div className="flex flex-wrap justify-center gap-2">
-                {suggestions.map((s) => <button key={s} onClick={() => send(s)} className="rounded-full border border-line px-3 py-1.5 text-xs text-muted hover:border-cyan hover:text-chalk">{s}</button>)}
+                {suggestions.map((s) => <button key={s} onClick={() => send(s)} className="rounded-lg border border-line px-3 py-2 text-left text-[13px] text-muted transition-colors duration-150 hover:border-line-strong hover:text-chalk">{s}</button>)}
               </div>
             ) : null}
           </div>
@@ -67,7 +71,7 @@ function Chat({ mode, placeholder, suggestions, startLabel }: { mode: Mode; plac
         {visible.map((m, i) => (
           <div key={i} className={m.role === "user" ? "flex justify-end" : ""}>
             {m.role === "user" ? (
-              <p className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-sm bg-cyan/15 px-4 py-2 text-sm">{m.content}</p>
+              <p className="max-w-[85%] whitespace-pre-wrap rounded-xl bg-paper-2 px-4 py-2 text-sm">{m.content}</p>
             ) : (
               <div className="max-w-full">
                 <Markdown text={m.content} className="text-sm" />
@@ -82,23 +86,23 @@ function Chat({ mode, placeholder, suggestions, startLabel }: { mode: Mode; plac
             )}
           </div>
         ))}
-        {!aiAllowed && <p className="text-center text-xs text-amber">AI is off for this private repository. You can turn it on at the top of the page.</p>}
-        {busy && <p className="animate-pulse font-mono text-xs text-cyan">Reading the relevant files…</p>}
+        {!aiAllowed && <p className="text-center text-xs text-amber">AI is off for this private repository. You can turn it on at the top of the page</p>}
+        {busy && <p className="text-xs text-muted">Reading the relevant files</p>}
         <div ref={end} />
       </div>
       {error && (
-        <div role="alert" className="mx-5 mb-3 rounded-md border border-amber/40 bg-amber/10 p-3 text-sm text-amber">
+        <div role="alert" className="mx-5 mb-3 rounded-lg border border-amber/30 bg-amber/5 p-3 text-sm text-amber">
           {error.message}
-          {(error.code === "quota" || error.code === "busy" || error.code === "auth") && <button onClick={open} className="ml-2 underline">Open AI settings</button>}
+          {(error.code === "quota" || error.code === "busy" || error.code === "auth") && <button onClick={open} className="ml-2 underline underline-offset-4">Open AI settings</button>}
         </div>
       )}
       <form onSubmit={(e) => { e.preventDefault(); void send(input); }} className="flex gap-2 border-t border-line p-3">
         <textarea value={input} onChange={(e) => setInput(e.target.value)} rows={2} maxLength={3000} placeholder={placeholder} aria-label={placeholder}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(input); } }}
-          className="min-h-11 flex-1 resize-y rounded-md border border-line bg-ink px-3 py-2 text-sm outline-none focus:border-cyan" />
+          className="min-h-11 flex-1 resize-y rounded-lg border border-line bg-ink px-3 py-2 text-sm outline-none transition-colors focus:border-cyan/60" />
         <div className="flex flex-col gap-1">
-          <button type="submit" disabled={busy || !input.trim()} className="rounded-md bg-cyan px-4 py-2 text-sm font-medium text-ink disabled:opacity-40">Send</button>
-          {msgs.length > 0 && <button type="button" onClick={() => { setMsgs([]); setError(null); }} className="text-xs text-faint hover:text-chalk">Reset</button>}
+          <button type="submit" disabled={busy || !input.trim()} className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-chalk px-4 text-sm font-medium text-ink shadow-[inset_0_1px_0_rgb(255_255_255/0.4)] transition-[background-color,transform] duration-150 hover:bg-white active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40">Send</button>
+          {msgs.length > 0 && <button type="button" onClick={() => { setMsgs([]); setError(null); }} className="h-6 text-xs text-faint transition-colors hover:text-chalk">Clear</button>}
         </div>
       </form>
     </div>
@@ -132,7 +136,7 @@ export function AskTab({ facts }: { facts: Facts }) {
       ) : (
         <>
           <p className="text-sm text-muted">
-            Instead of being told, you work out <em>why</em> it was built this way: the tutor asks one question at a time and checks your
+            Instead of being told, you work out why it was built this way: the tutor asks one question at a time and checks your
             answer against the code. This is the best way to really own a project you built with AI before an interview.
           </p>
           <Chat key="rederive" mode="rederive" placeholder="Your answer (or “hint”)…" startLabel="Start re-deriving" />
@@ -154,13 +158,13 @@ export function InterviewTab() {
               {d.questions.map((q, i) => (
                 <li key={i} className="rounded-xl border border-line bg-paper/80 p-4">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-xs text-cyan">Q{i + 1}</span>
+                    <span className="font-mono text-xs tabular-nums text-faint">Q{i + 1}</span>
                     {q.topic && <Badge tone={q.topic === "security" ? "medium" : "plain"}>{q.topic}</Badge>}
                     {q.level && <Badge>{q.level}</Badge>}
                   </div>
                   <p className="mt-2 font-medium">{q.question}</p>
                   <details className="mt-2">
-                    <summary className="cursor-pointer text-xs text-cyan">Try answering first, then reveal a strong answer</summary>
+                    <summary className="cursor-pointer text-xs text-muted transition-colors hover:text-chalk">Try answering first, then reveal a strong answer</summary>
                     <Markdown text={q.answer} className="mt-2 border-l-2 border-cyan/40 pl-3 text-sm" />
                     {q.followUp && <p className="mt-2 text-sm text-muted"><span className="text-faint">Likely follow-up:</span> {q.followUp}</p>}
                   </details>
@@ -173,10 +177,10 @@ export function InterviewTab() {
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-lg font-semibold">Mock interview</h2>
+            <h2 className="text-lg font-medium">Mock interview</h2>
             <p className="text-sm text-muted">An interviewer asks about this project one question at a time and scores each answer out of 10, citing the code.</p>
           </div>
-          {!practice && <button onClick={() => setPractice(true)} className="rounded-md border border-cyan px-4 py-2 text-sm text-cyan hover:bg-cyan/10">Practise now</button>}
+          {!practice && <button onClick={() => setPractice(true)} className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-line-strong bg-paper-2 px-4 text-sm text-chalk transition-[background-color,border-color,transform] duration-150 hover:border-faint/60 active:scale-[0.98]">Practise now</button>}
         </div>
         {practice && <Chat mode="interview" placeholder="Your answer…" startLabel="Begin the interview" />}
       </section>

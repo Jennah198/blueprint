@@ -1,5 +1,7 @@
 "use client";
 
+import { Check } from "lucide-react";
+
 import type { Facts } from "@/lib/analyze";
 import { AiBlock } from "../AiBlock";
 import { Markdown } from "../Markdown";
@@ -14,7 +16,7 @@ export function SecurityTab({ facts }: { facts: Facts }) {
   return (
     <div className="space-y-6">
       <div className="rounded-xl border border-line bg-paper/80 p-5">
-        <p className="font-mono text-[0.7rem] uppercase tracking-[0.14em] text-cyan">Why this tab exists</p>
+        <p className="text-[13px] text-faint">Why this tab exists</p>
         <p className="mt-2 text-sm leading-relaxed text-muted">
           Every finding comes with a short lesson on the idea behind it, so you learn the habit, not just the fix.
           These are automatic checks for common mistakes. A clean result doesn&apos;t prove a project is secure, and any secret
@@ -25,7 +27,7 @@ export function SecurityTab({ facts }: { facts: Facts }) {
 
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-lg font-semibold">Automatic checks</h2>
+          <h2 className="text-lg font-medium">Automatic checks</h2>
           <div className="flex items-center gap-2">
             {(["high", "medium", "low", "info"] as const).map((s) => counts[s] > 0 && <Badge key={s} tone={s}>{counts[s]} {s}</Badge>)}
             <SourceTag kind="code" />
@@ -42,7 +44,7 @@ export function SecurityTab({ facts }: { facts: Facts }) {
                 <p className="mt-2 text-sm text-muted">{f.detail}</p>
                 {f.file && <p className="mt-1"><FileLink path={f.file} />{f.line ? <span className="font-mono text-[0.75rem] text-faint"> line {f.line}</span> : null}</p>}
                 <details className="mt-3 group">
-                  <summary className="cursor-pointer text-xs text-cyan">Learn: why this matters</summary>
+                  <summary className="cursor-pointer text-xs text-muted transition-colors hover:text-chalk">Learn: why this matters</summary>
                   <p className="mt-2 border-l-2 border-cyan/40 pl-3 text-sm leading-relaxed">{f.learn}</p>
                 </details>
               </li>
@@ -55,7 +57,7 @@ export function SecurityTab({ facts }: { facts: Facts }) {
         <Panel kicker="Good practices spotted" right={<SourceTag kind="code" />}>
           <ul className="space-y-2">
             {good.map((g, i) => (
-              <li key={i} className="flex gap-2 text-sm"><span className="text-mint">✓</span><span><strong>{g.title}</strong> <span className="text-muted">— {g.detail}</span> {g.file && <FileLink path={g.file} />}</span></li>
+              <li key={i} className="flex gap-2 text-sm"><Check size={14} strokeWidth={1.5} className="mt-0.5 shrink-0 text-mint" aria-hidden /><span><strong>{g.title}</strong> <span className="text-muted">— {g.detail}</span> {g.file && <FileLink path={g.file} />}</span></li>
             ))}
           </ul>
         </Panel>
@@ -85,12 +87,12 @@ export function SecurityTab({ facts }: { facts: Facts }) {
               </Panel>
             )}
             {d.strengths.length > 0 && (
-              <Panel kicker="Done well"><ul className="space-y-1 text-sm">{d.strengths.map((s, i) => <li key={i} className="flex gap-2"><span className="text-mint">✓</span>{s}</li>)}</ul></Panel>
+              <Panel kicker="Done well"><ul className="space-y-1 text-sm">{d.strengths.map((s, i) => <li key={i} className="flex gap-2"><Check size={14} strokeWidth={1.5} className="mt-0.5 shrink-0 text-mint" aria-hidden />{s}</li>)}</ul></Panel>
             )}
             {d.lessons.length > 0 && (
               <Panel kicker="Security lessons from this code">
                 <dl className="grid gap-4 sm:grid-cols-2">{d.lessons.map((l, i) => (
-                  <div key={i} className="rounded-lg border border-line bg-ink/40 p-3"><dt className="text-sm font-medium text-cyan">{l.concept}</dt><dd className="mt-1 text-sm text-muted">{l.explanation}</dd></div>
+                  <div key={i} className="rounded-lg border border-line bg-ink/40 p-3"><dt className="text-sm font-medium text-chalk">{l.concept}</dt><dd className="mt-1 text-sm text-muted">{l.explanation}</dd></div>
                 ))}</dl>
               </Panel>
             )}
@@ -105,9 +107,9 @@ export function DecisionsTab({ facts }: { facts: Facts }) {
   return (
     <div className="space-y-6">
       <div className="rounded-xl border border-line bg-paper/80 p-5 text-sm leading-relaxed text-muted">
-        <p className="font-mono text-[0.7rem] uppercase tracking-[0.14em] text-cyan">Architectural decisions</p>
+        <p className="text-[13px] text-faint">Architectural decisions</p>
         <p className="mt-2">Every project is a set of choices: this framework over that one, this database, this way of handling login.
-          Understanding <em>why</em> is what lets you defend a project in an interview or make the next choice well. Decisions marked
+          Understanding why is what lets you defend a project in an interview or make the next choice well. Decisions marked
           <Badge tone="good">stated</Badge> are written down in the repository; <Badge>inferred</Badge> ones are educated guesses from the code.</p>
       </div>
       <AiBlock section="decisions" intro="List the key decisions behind this project: what was chosen, why, what the alternatives were, and what was given up.">
@@ -116,7 +118,7 @@ export function DecisionsTab({ facts }: { facts: Facts }) {
             {d.decisions.map((x, i) => (
               <li key={i} className="rounded-xl border border-line bg-paper/80 p-5">
                 <div className="flex flex-wrap items-start justify-between gap-2">
-                  <h3 className="font-medium"><span className="mr-2 font-mono text-xs text-cyan">ADR {String(i + 1).padStart(2, "0")}</span>{x.decision}</h3>
+                  <h3 className="font-medium"><span className="mr-2 font-mono text-xs text-faint">ADR {String(i + 1).padStart(2, "0")}</span>{x.decision}</h3>
                   {x.confidence && <Badge tone={x.confidence === "stated" ? "good" : "plain"}>{x.confidence}</Badge>}
                 </div>
                 <dl className="mt-3 grid gap-3 text-sm md:grid-cols-2">
