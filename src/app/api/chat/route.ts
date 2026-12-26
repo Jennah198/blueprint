@@ -1,5 +1,6 @@
 import { validName } from "@/lib/github";
 import { chat, CHAT_MODES, cleanHistory, type ChatMode } from "@/lib/llm/run";
+import { recordAi } from "@/lib/server/stats";
 import { checkOrigin, clientIp, errorResponse, HttpError, limitAnalyze, providerFrom, readJson, spendAi } from "@/lib/server/guard";
 import { loadRepo } from "@/lib/server/repo";
 import { getSession } from "@/lib/server/session";
@@ -24,6 +25,7 @@ export async function POST(req: Request) {
     const { facts, files } = await loadRepo(owner, repo, { onFetch: () => limitAnalyze(ip), session: getSession(req) });
     if (facts.repo.private && body.allowPrivateAi !== true) throw new HttpError("AI is off for this private repository until you turn it on.", 400, "consent");
     await spendAi(provider, ip);
+    await recordAi("chat");
     const out = await chat(mode, history, facts, files, provider);
     return Response.json(out, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {

@@ -65,6 +65,14 @@ export function getSession(req: Request): Session | null {
   return s;
 }
 
+/** The same check for server components, which get cookies instead of a Request. */
+export function sessionFromCookie(value: string | undefined): Session | null {
+  if (!authConfigured()) return null;
+  const s = unseal<Session>(value, "session");
+  if (!s || typeof s.token !== "string" || typeof s.login !== "string" || !(s.exp > Date.now())) return null;
+  return s;
+}
+
 export const cookieOptions = (maxAgeSeconds: number) => ({
   httpOnly: true, secure: prod, sameSite: "lax" as const, path: "/", maxAge: maxAgeSeconds,
 });

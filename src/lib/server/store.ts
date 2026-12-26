@@ -10,7 +10,9 @@ import "server-only";
  */
 
 type Entry = { value: string; expires: number };
-const memory = new Map<string, Entry>();
+// On globalThis so pages and API routes (bundled separately by Next.js) share one memory in this process.
+const gm = globalThis as unknown as { __blueprintMemory?: Map<string, Entry> };
+const memory = (gm.__blueprintMemory ??= new Map<string, Entry>());
 const MAX_MEMORY_ENTRIES = 2000;
 
 const url = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
@@ -120,3 +122,68 @@ export async function readList<T>(key: string, count: number): Promise<T[]> {
 // On globalThis so pages and API routes (bundled separately by Next.js) share one list in this process.
 const g = globalThis as unknown as { __blueprintLists?: Map<string, string[]> };
 const lists = (g.__blueprintLists ??= new Map<string, string[]>());
+
+// ---- counting helpers for the usage tracker (src/lib/server/stats.ts) ----------------------------------
+// The in-memory versions sit on globalThis so pages and API routes see the same numbers in one process.
+const gs = globalThis as unknown as { __blueprintSets?: Map<string, Set<string>>; __blueprintZ?: Map<string, Map<string, number>> };
+const sets = (gs.__blueprintSets ??= new Map<string, Set<string>>());
+const zsets = (gs.__blueprintZ ??= new Map<string, Map<string, number>>());
+
+/** Adds a member to a set (for unique counts); returns true if it was new. */
+export async function addToSet(key: string, member: string): Promise<boolean> {
+  try {
+    if (sharedStore) return Number(await redis(["SADD", key, member])) === 1;
+  } catch { /* fall back to memory */ }
+  const s = sets.get(key) ?? new Set<string>();
+  sets.set(key, s);
+  if (s.has(member)) return false;
+  s.add(member);
+  return true;
+}
+
+export async function setSize(key: string): Promise<number> {
+  try {
+    if (sharedStore) return Number(await redis(["SCARD", key]));
+  } catch { /* fall back to memory */ }
+  return sets.get(key)?.size ?? 0;
+}
+
+/** Approximate unique counting (HyperLogLog in Redis): stores no readable members at all. */
+export async function addUnique(key: string, member: string, ttlSeconds: number): Promise<void> {
+  try {
+    if (sharedStore) { await redis(["PFADD", key, member]); await redis(["EXPIRE", key, ttlSeconds]); return; }
+  } catch { /* fall back to memory */ }
+  await addToSet(`hll:${key}`, member);
+}
+
+/** Unique members across several keys (e.g. 30 daily keys = monthly uniques). */
+export async function countUnique(keys: string[]): Promise<number> {
+  if (!keys.length) return 0;
+  try {
+    if (sharedStore) return Number(await redis(["PFCOUNT", ...keys]));
+  } catch { /* fall back to memory */ }
+  const all = new Set<string>();
+  for (const k of keys) for (const m of sets.get(`hll:${k}`) ?? []) all.add(m);
+  return all.size;
+}
+
+export async function bump(key: string, member: string): Promise<void> {
+  try {
+    if (sharedStore) { await redis(["ZINCRBY", key, 1, member]); return; }
+  } catch { /* fall back to memory */ }
+  const z = zsets.get(key) ?? new Map<string, number>();
+  zsets.set(key, z);
+  z.set(member, (z.get(member) ?? 0) + 1);
+}
+
+export async function top(key: string, n: number): Promise<{ member: string; score: number }[]> {
+  try {
+    if (sharedStore) {
+      const flat = ((await redis(["ZRANGE", key, 0, n - 1, "REV", "WITHSCORES"])) as string[]) ?? [];
+      const out: { member: string; score: number }[] = [];
+      for (let i = 0; i + 1 < flat.length; i += 2) out.push({ member: flat[i], score: Number(flat[i + 1]) });
+      return out;
+    }
+  } catch { /* fall back to memory */ }
+  return [...(zsets.get(key) ?? new Map<string, number>())].sort((a, b) => b[1] - a[1]).slice(0, n).map(([member, score]) => ({ member, score }));
+}

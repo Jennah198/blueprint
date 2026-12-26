@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 
-type Auth = { configured: boolean; user: { login: string } | null; loading: boolean; signOut: () => Promise<void> };
+type Auth = { configured: boolean; user: { login: string; admin?: boolean } | null; loading: boolean; signOut: () => Promise<void> };
 const AuthContext = createContext<Auth>({ configured: false, user: null, loading: true, signOut: async () => {} });
 export const useAuth = () => useContext(AuthContext);
 
@@ -10,7 +10,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<Omit<Auth, "signOut">>({ configured: false, user: null, loading: true });
   useEffect(() => {
     fetch("/api/auth/me").then((r) => r.json())
-      .then((d: { configured: boolean; user: { login: string } | null }) => setState({ configured: !!d.configured, user: d.user ?? null, loading: false }))
+      .then((d: { configured: boolean; user: { login: string; admin?: boolean } | null }) => setState({ configured: !!d.configured, user: d.user ?? null, loading: false }))
       .catch(() => setState({ configured: false, user: null, loading: false }));
   }, []);
   const signOut = useCallback(async () => {
@@ -34,6 +34,7 @@ export function AuthButton() {
   }
   return (
     <span className="flex items-center gap-2 text-[13px] text-muted">
+      {user.admin && <a href="/stats" className="inline-flex h-8 items-center rounded-md px-2 transition-colors duration-150 hover:text-chalk">Usage</a>}
       <span className="hidden font-mono sm:inline">@{user.login}</span>
       <button onClick={signOut} className="inline-flex h-8 items-center rounded-md px-2 transition-colors duration-150 hover:text-chalk">Sign out</button>
     </span>

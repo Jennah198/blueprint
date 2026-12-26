@@ -3,6 +3,7 @@ import {
   authConfigured, callbackUrl, cookieOptions, NEXT_COOKIE, OAUTH_COOKIE, readCookie, safeNext, sameSecret, seal,
   SESSION_COOKIE, unseal, type Session,
 } from "@/lib/server/session";
+import { recordSignIn } from "@/lib/server/stats";
 
 type Pending = { state: string; verifier: string; next: string; exp: number };
 
@@ -47,6 +48,7 @@ export async function GET(req: Request) {
     });
     if (!userRes.ok) throw new Error(`user lookup failed: ${userRes.status}`);
     const user = (await userRes.json()) as { id: number; login: string };
+    await recordSignIn(user.id); // counted by a keyed hash of the ID, nothing readable
     const lifetime = Math.min(tok.expires_in ?? 8 * 3600, 8 * 3600);
     const session: Session = { uid: user.id, login: user.login, token: tok.access_token, exp: Date.now() + lifetime * 1000 };
     const res = clear(NextResponse.redirect(new URL(safeNext(pending.next), url)));

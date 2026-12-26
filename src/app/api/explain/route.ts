@@ -1,6 +1,7 @@
 import { validName } from "@/lib/github";
 import { explainSection } from "@/lib/llm/run";
 import { SECTION_IDS, type SectionId } from "@/lib/llm/sections";
+import { recordAi } from "@/lib/server/stats";
 import { checkOrigin, clientIp, errorResponse, HttpError, limitAnalyze, providerFrom, readJson, spendAi } from "@/lib/server/guard";
 import { loadRepo } from "@/lib/server/repo";
 import { getSession } from "@/lib/server/session";
@@ -25,6 +26,7 @@ export async function POST(req: Request) {
       // never cached: it's returned to this visitor and forgotten.
       if (body.allowPrivateAi !== true) throw new HttpError("AI is off for this private repository until you turn it on.", 400, "consent");
       await spendAi(provider, ip);
+      await recordAi("explain");
       const data = await explainSection(section, facts, files, provider);
       const by = provider.id === "anthropic" ? provider.model : `groq:${provider.model}`;
       return Response.json({ data, by, at: new Date().toISOString(), cached: false }, { headers: { "Cache-Control": "no-store" } });
@@ -37,6 +39,7 @@ export async function POST(req: Request) {
       if (hit) return Response.json({ ...hit, cached: true }, { headers: { "Cache-Control": "no-store" } });
     }
     await spendAi(provider, ip);
+    await recordAi("explain");
     const data = await explainSection(section, facts, files, provider);
     const entry = { data, by: provider.id === "anthropic" ? provider.model : `groq:${provider.model}`, at: new Date().toISOString() };
     await setJson(key, entry, 14 * 86400);
