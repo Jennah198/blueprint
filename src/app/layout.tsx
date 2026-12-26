@@ -1,9 +1,11 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import Link from "next/link";
 import { AuthButton, AuthProvider } from "@/components/Auth";
 import { SettingsButton, SettingsProvider } from "@/components/Settings";
+import { ThemeButton, ThemeProvider } from "@/components/Theme";
+import { THEME_COLOR, THEME_COOKIE, validTheme } from "@/lib/theme";
 import "./globals.css";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
@@ -13,17 +15,26 @@ export const metadata: Metadata = {
   title: { default: "Blueprint: see how any GitHub project is built", template: "%s · Blueprint" },
   description: "Paste a public GitHub repo and get its building blocks, architecture, schema, security and design decisions explained, with diagrams, Q&A and interview practice.",
   robots: { index: true, follow: true },
+  authors: [{ name: "Nezira Worku", url: "https://nezira.work" }],
+  creator: "Nezira Worku",
 };
 
-export const viewport: Viewport = { themeColor: "#0b0d14", colorScheme: "dark" };
+export async function generateViewport(): Promise<Viewport> {
+  const theme = validTheme((await cookies()).get(THEME_COOKIE)?.value);
+  return theme === "system"
+    ? { themeColor: [{ media: "(prefers-color-scheme: light)", color: THEME_COLOR.paper }, { media: "(prefers-color-scheme: dark)", color: THEME_COLOR.ink }], colorScheme: "dark light" }
+    : { themeColor: THEME_COLOR[theme], colorScheme: theme === "paper" ? "light" : "dark" };
+}
 
 export default async function RootLayout({ children }: LayoutProps<"/">) {
   // Reading the request headers makes every page render per request, so each one gets the fresh
   // CSP nonce set in src/proxy.ts (Next.js adds it to its own scripts automatically).
   await headers();
+  const theme = validTheme((await cookies()).get(THEME_COOKIE)?.value);
   return (
-    <html lang="en" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
+    <html lang="en" data-theme={theme} className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
       <body className="flex min-h-full flex-col font-sans">
+        <ThemeProvider initial={theme}>
         <AuthProvider>
         <SettingsProvider>
           <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-chalk focus:px-3 focus:py-2 focus:text-ink">Skip to content</a>
@@ -38,14 +49,15 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
                 <Link href="/learn" className="hidden transition-colors duration-150 hover:text-chalk sm:inline">Reading a codebase</Link>
                 <Link href="/about" className="hidden transition-colors duration-150 hover:text-chalk md:inline">Privacy</Link>
               </nav>
-              <div className="ml-auto flex items-center gap-2"><AuthButton /><SettingsButton /></div>
+              <div className="ml-auto flex items-center gap-1.5"><AuthButton /><ThemeButton /><SettingsButton /></div>
             </div>
           </header>
           <main id="main" className="flex-1">{children}</main>
           <footer className="border-t border-line">
             <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-8 text-[13px] text-faint">
               <p className="max-w-xl">Facts marked from the code are computed. AI explanations can be wrong, so check the linked files.</p>
-              <p className="flex gap-5">
+              <p className="flex flex-wrap gap-5">
+                <a href="https://nezira.work" target="_blank" rel="noopener" className="text-muted transition-colors duration-150 hover:text-chalk">Made by nezira.work</a>
                 <Link href="/about" className="transition-colors duration-150 hover:text-chalk">How your data is handled</Link>
                 <a href="https://github.com/Jennah198/blueprint" target="_blank" rel="noopener noreferrer" className="transition-colors duration-150 hover:text-chalk">Source</a>
               </p>
@@ -53,6 +65,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
           </footer>
         </SettingsProvider>
         </AuthProvider>
+        </ThemeProvider>
       </body>
     </html>
   );

@@ -1,5 +1,7 @@
 # Blueprint
 
+Made by [nezira.work](https://nezira.work).
+
 **See how any GitHub project is actually built.** Paste a public repository and Blueprint breaks it down into its building
 blocks: the stack, architecture, backend, frontend, schema, security and design decisions. It draws diagrams of how the parts
 relate, answers questions about the code, and helps you prepare to talk about a project in an interview.
@@ -30,6 +32,15 @@ there is sent to the server, and private repos are never stored. **Explore** (`/
 analysed on the site: only the repo is recorded, never who looked, and only repos with at least `EXPLORE_MIN_STARS` stars
 (default 5) so it can't be used to advertise spam. Without Upstash Redis the list lives in one server instance's memory, so
 on Vercel it's partial and resets; with Redis it's shared.
+
+**Themes:** Ink (dark, default), Paper (light), Cyanotype (the classic white-on-blue blueprint) and System. The choice is a
+cookie, so the server renders the right colours on the first paint with no flash and no inline script.
+
+**Usage stats** (`/stats`) show the owner how many analyses have run, unique public repos, signed-in users, approximate
+daily, weekly and monthly visitors, AI answers written, a 30-day chart and the most analysed repos. Only GitHub logins in
+`STATS_ADMINS` can open it (everyone else gets a 404). It stores no names, emails or IPs: users are a keyed hash of their
+GitHub ID, visitors a HyperLogLog of a keyed hash of IP + day. It needs Upstash Redis to be permanent; without it the page
+says the numbers are per instance and reset.
 
 ## How it works
 

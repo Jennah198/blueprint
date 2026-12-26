@@ -2,6 +2,7 @@
 
 import { useContext, useEffect, useId, useState } from "react";
 import { Check, Code2, Copy, Workflow } from "lucide-react";
+import { useTheme } from "./Theme";
 import { btnQuiet, RepoContext, TitleBlock } from "./ui";
 
 /**
@@ -9,32 +10,56 @@ import { btnQuiet, RepoContext, TitleBlock } from "./ui";
  * runs in "strict" security mode, which sanitises the SVG and disables click handlers.
  */
 let ready: Promise<typeof import("mermaid").default> | null = null;
-function loadMermaid() {
-  ready ??= import("mermaid").then((m) => {
-    m.default.initialize({
-      startOnLoad: false,
-      securityLevel: "strict",
-      theme: "base",
-      fontFamily: "ui-sans-serif, system-ui, sans-serif",
-      themeVariables: {
-        background: "#07080d", primaryColor: "#11141c", primaryTextColor: "#eef0f5", primaryBorderColor: "#3d6c99",
-        lineColor: "#62b6ff", secondaryColor: "#11141c", tertiaryColor: "#07080d", textColor: "#eef0f5",
-        edgeLabelBackground: "#07080d", fontSize: "14px", actorBkg: "#11141c", actorBorder: "#62b6ff", actorTextColor: "#eef0f5",
-        signalColor: "#a3a9b8", signalTextColor: "#eef0f5", noteBkgColor: "#1a1e28", noteTextColor: "#eef0f5",
-        attributeBackgroundColorOdd: "#0b0d14", attributeBackgroundColorEven: "#11141c",
-      },
-      flowchart: { curve: "basis", padding: 12 },
-      er: { layoutDirection: "LR" },
-      sequence: { mirrorActors: false },
-    });
-    return m.default;
+const loadMermaid = () => (ready ??= import("mermaid").then((m) => m.default));
+
+/** The current theme's colours, read from the CSS variables (all plain hex, which Mermaid can mix). */
+function palette() {
+  const css = getComputedStyle(document.documentElement);
+  const v = (name: string) => css.getPropertyValue(`--color-${name}`).trim();
+  return {
+    ink: v("ink"), deep: v("ink-deep"), paper: v("paper"), raised: v("paper-2"), chalk: v("chalk"), muted: v("muted"),
+    faint: v("faint"), cyan: v("cyan"), mint: v("mint"), amber: v("amber"), violet: v("violet"), rose: v("rose"),
+  };
+}
+
+/**
+ * The diagram code (src/lib/diagrams.ts) is written with the Ink colours, which is also what people copy.
+ * For other themes, swap those known colours for the theme's own before drawing.
+ */
+function recolour(code: string, p: ReturnType<typeof palette>) {
+  const map: Record<string, string> = {
+    "#11141c": p.paper, "#eef0f5": p.chalk, "#a3a9b8": p.muted, "#62b6ff": p.cyan,
+    "#a99bff": p.violet, "#4cc38a": p.mint, "#e8a64a": p.amber, "#d989c5": p.rose,
+  };
+  return code.replace(/#[0-9a-f]{6}\b/gi, (hex) => map[hex.toLowerCase()] ?? hex);
+}
+
+async function draw(id: string, code: string) {
+  const m = await loadMermaid();
+  const p = palette();
+  m.initialize({
+    startOnLoad: false,
+    securityLevel: "strict",
+    theme: "base",
+    fontFamily: "ui-sans-serif, system-ui, sans-serif",
+    themeVariables: {
+      background: p.deep, primaryColor: p.paper, primaryTextColor: p.chalk, primaryBorderColor: p.faint,
+      lineColor: p.cyan, secondaryColor: p.paper, tertiaryColor: p.deep, textColor: p.chalk,
+      edgeLabelBackground: p.deep, fontSize: "14px", actorBkg: p.paper, actorBorder: p.cyan, actorTextColor: p.chalk,
+      signalColor: p.muted, signalTextColor: p.chalk, noteBkgColor: p.raised, noteTextColor: p.chalk,
+      attributeBackgroundColorOdd: p.ink, attributeBackgroundColorEven: p.paper,
+    },
+    flowchart: { curve: "basis", padding: 12 },
+    er: { layoutDirection: "LR" },
+    sequence: { mirrorActors: false },
   });
-  return ready;
+  return m.render(id, recolour(code, p));
 }
 
 export function Mermaid({ code, title, source = "code" }: { code: string; title: string; source?: "code" | "ai" }) {
   const id = useId().replace(/[^a-zA-Z0-9]/g, "");
   const { owner, repo, sha } = useContext(RepoContext);
+  const { resolved } = useTheme(); // redraw when the theme changes
   const [svg, setSvg] = useState("");
   const [error, setError] = useState(false);
   const [showCode, setShowCode] = useState(false);
@@ -42,12 +67,11 @@ export function Mermaid({ code, title, source = "code" }: { code: string; title:
 
   useEffect(() => {
     let alive = true;
-    loadMermaid()
-      .then((m) => m.render(`m${id}${Math.random().toString(36).slice(2, 7)}`, code))
+    draw(`m${id}${Math.random().toString(36).slice(2, 7)}`, code)
       .then(({ svg }) => { if (alive) { setSvg(svg); setError(false); } })
       .catch(() => alive && setError(true));
     return () => { alive = false; };
-  }, [code, id]);
+  }, [code, id, resolved]);
 
   return (
     <figure className="overflow-hidden rounded-xl border border-line bg-paper">

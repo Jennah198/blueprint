@@ -76,7 +76,7 @@ export default function LearnPage() {
       <div className="mt-14 rounded-xl border border-cyan/40 bg-cyan/5 p-6">
         <p className="font-medium">Try it on a real project</p>
         <p className="mt-1 text-sm text-muted">Paste any public repository, including your own, and work through the tabs in order.</p>
-        <Link href="/" className="mt-4 inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-chalk px-4 text-sm font-medium text-ink shadow-[inset_0_1px_0_rgb(255_255_255/0.4)] transition-[background-color,transform] duration-150 hover:bg-white active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40">Analyse a repo</Link>
+        <Link href="/" className="mt-4 inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-chalk px-4 text-sm font-medium text-ink shadow-[inset_0_1px_0_rgb(255_255_255/0.4)] transition-[background-color,transform] duration-150 hover:opacity-90 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40">Analyse a repo</Link>
       </div>
     </div>
   );

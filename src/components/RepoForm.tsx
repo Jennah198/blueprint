@@ -44,7 +44,7 @@ export function RepoForm({ autoFocus = false }: { autoFocus?: boolean }) {
         <input id="repo" value={value} autoFocus={autoFocus} onChange={(e) => { setValue(e.target.value); setError(""); }}
           placeholder="owner/repo" spellCheck={false} autoComplete="off" inputMode="url"
           className="h-full min-w-0 flex-1 bg-transparent font-mono text-sm outline-none placeholder:text-faint focus-visible:outline-none" />
-        <button type="submit" className="inline-flex h-9 items-center gap-2 rounded-lg bg-chalk px-4 text-sm font-medium text-ink transition-[background-color,transform] duration-150 hover:bg-white active:scale-[0.98]">
+        <button type="submit" className="inline-flex h-9 items-center gap-2 rounded-lg bg-chalk px-4 text-sm font-medium text-ink transition-[background-color,transform] duration-150 hover:opacity-90 active:scale-[0.98]">
           Break it down <ArrowRight size={15} strokeWidth={1.5} aria-hidden />
         </button>
       </form>

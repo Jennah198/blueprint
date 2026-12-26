@@ -101,13 +101,13 @@ export function OverviewTab({ facts }: { facts: Facts }) {
         <Panel kicker="Languages" right={<SourceTag kind="code" />}>
           <div className="flex h-2 overflow-hidden rounded-full bg-line">
             {facts.languages.slice(0, 6).map((l, i) => (
-              <span key={l.name} style={{ width: `${l.pct}%`, background: LANG_COLORS[i % LANG_COLORS.length] }} />
+              <span key={l.name} style={{ width: `${l.pct}%`, background: LANG_COLORS[Math.min(i, LANG_COLORS.length - 1)] }} />
             ))}
           </div>
           <ul className="mt-3 space-y-1 text-sm">
             {facts.languages.slice(0, 6).map((l, i) => (
               <li key={l.name} className="flex items-center gap-2">
-                <span className="h-2 w-2 rounded-full" style={{ background: LANG_COLORS[i % LANG_COLORS.length] }} />
+                <span className="h-2 w-2 rounded-full" style={{ background: LANG_COLORS[Math.min(i, LANG_COLORS.length - 1)] }} />
                 {l.name}<span className="ml-auto font-mono text-xs text-muted">{l.pct}%</span>
               </li>
             ))}
@@ -130,7 +130,8 @@ export function OverviewTab({ facts }: { facts: Facts }) {
   );
 }
 
-const LANG_COLORS = ["#5cc8ff", "#a99bff", "#5fe0b0", "#ffc861", "#ff7a90", "#93abc6"];
+// Fixed order, never cycled (the rest share the last, muted one); theme colours so they read on every background
+const LANG_COLORS = ["var(--color-cyan)", "var(--color-violet)", "var(--color-mint)", "var(--color-amber)", "var(--color-rose)", "var(--color-muted)"];
 
 export function ArchitectureTab({ facts }: { facts: Facts }) {
   const code = useMemo(() => flowchart(facts.architecture.nodes, facts.architecture.edges), [facts.architecture]);

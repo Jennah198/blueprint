@@ -60,7 +60,7 @@ function Chat({ mode, placeholder, suggestions, startLabel }: { mode: Mode; plac
         {!visible.length && !busy && (
           <div className="py-6 text-center">
             {startLabel ? (
-              <button onClick={() => send(START)} className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-chalk px-4 text-sm font-medium text-ink shadow-[inset_0_1px_0_rgb(255_255_255/0.4)] transition-[background-color,transform] duration-150 hover:bg-white active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40">{startLabel}</button>
+              <button onClick={() => send(START)} className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-chalk px-4 text-sm font-medium text-ink shadow-[inset_0_1px_0_rgb(255_255_255/0.4)] transition-[background-color,transform] duration-150 hover:opacity-90 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40">{startLabel}</button>
             ) : suggestions?.length ? (
               <div className="flex flex-wrap justify-center gap-2">
                 {suggestions.map((s) => <button key={s} onClick={() => send(s)} className="rounded-lg border border-line px-3 py-2 text-left text-[13px] text-muted transition-colors duration-150 hover:border-line-strong hover:text-chalk">{s}</button>)}
@@ -101,7 +101,7 @@ function Chat({ mode, placeholder, suggestions, startLabel }: { mode: Mode; plac
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(input); } }}
           className="min-h-11 flex-1 resize-y rounded-lg border border-line bg-ink px-3 py-2 text-sm outline-none transition-colors focus:border-cyan/60" />
         <div className="flex flex-col gap-1">
-          <button type="submit" disabled={busy || !input.trim()} className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-chalk px-4 text-sm font-medium text-ink shadow-[inset_0_1px_0_rgb(255_255_255/0.4)] transition-[background-color,transform] duration-150 hover:bg-white active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40">Send</button>
+          <button type="submit" disabled={busy || !input.trim()} className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-chalk px-4 text-sm font-medium text-ink shadow-[inset_0_1px_0_rgb(255_255_255/0.4)] transition-[background-color,transform] duration-150 hover:opacity-90 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40">Send</button>
           {msgs.length > 0 && <button type="button" onClick={() => { setMsgs([]); setError(null); }} className="h-6 text-xs text-faint transition-colors hover:text-chalk">Clear</button>}
         </div>
       </form>

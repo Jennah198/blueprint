@@ -8,7 +8,7 @@ export const RepoContext = createContext<RepoCtx>({ owner: "", repo: "", sha: ""
 
 /** Shared button looks: one primary (off-white on ink), one secondary (raised surface + hairline). */
 export const btnPrimary =
-  "inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-chalk px-4 text-sm font-medium text-ink shadow-[inset_0_1px_0_rgb(255_255_255/0.4)] transition-[background-color,transform] duration-150 hover:bg-white active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40";
+  "inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-chalk px-4 text-sm font-medium text-ink shadow-[inset_0_1px_0_rgb(255_255_255/0.4)] transition-[background-color,transform] duration-150 hover:opacity-90 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40";
 export const btnSecondary =
   "inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-line-strong bg-paper-2 px-4 text-sm text-chalk transition-[background-color,border-color,transform] duration-150 hover:border-faint/60 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40";
 export const btnQuiet =

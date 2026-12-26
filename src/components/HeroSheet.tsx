@@ -7,12 +7,12 @@ import { TitleBlock } from "./ui";
 const NODE = { w: 148, h: 52 };
 type N = { id: string; x: number; y: number; title: string; sub: string; tone: string };
 const NODES: N[] = [
-  { id: "user", x: 268, y: 16, title: "Browser", sub: "the visitor", tone: "#a3a9b8" },
-  { id: "proxy", x: 268, y: 116, title: "Traefik", sub: "reverse proxy", tone: "#e8a64a" },
-  { id: "web", x: 24, y: 216, title: "React + Vite", sub: "frontend/", tone: "#62b6ff" },
-  { id: "api", x: 268, y: 216, title: "FastAPI", sub: "backend/app/api", tone: "#62b6ff" },
-  { id: "mail", x: 512, y: 216, title: "SMTP", sub: "password emails", tone: "#e8a64a" },
-  { id: "db", x: 268, y: 316, title: "PostgreSQL", sub: "SQLModel tables", tone: "#4cc38a" },
+  { id: "user", x: 268, y: 16, title: "Browser", sub: "the visitor", tone: "var(--color-muted)" },
+  { id: "proxy", x: 268, y: 116, title: "Traefik", sub: "reverse proxy", tone: "var(--color-amber)" },
+  { id: "web", x: 24, y: 216, title: "React + Vite", sub: "frontend/", tone: "var(--color-cyan)" },
+  { id: "api", x: 268, y: 216, title: "FastAPI", sub: "backend/app/api", tone: "var(--color-cyan)" },
+  { id: "mail", x: 512, y: 216, title: "SMTP", sub: "password emails", tone: "var(--color-amber)" },
+  { id: "db", x: 268, y: 316, title: "PostgreSQL", sub: "SQLModel tables", tone: "var(--color-mint)" },
 ];
 const EDGES: [string, string, string][] = [
   ["user", "proxy", "HTTPS"], ["proxy", "web", "/"], ["proxy", "api", "/api"], ["web", "api", "JSON + JWT"], ["api", "db", "SQL"], ["api", "mail", ""],
@@ -31,7 +31,7 @@ function edgePath(a: N, b: N) {
 export function HeroSheet() {
   const byId = Object.fromEntries(NODES.map((n) => [n.id, n]));
   return (
-    <figure className="overflow-hidden rounded-2xl border border-line bg-paper shadow-[0_24px_64px_rgb(0_0_0/0.45)]">
+    <figure className="overflow-hidden rounded-2xl border border-line bg-paper shadow-[0_24px_64px_rgb(0_0_0/0.25)]">
       <figcaption className="flex items-center justify-between border-b border-line px-4 py-2.5 text-[13px]">
         <span className="text-muted">Architecture</span>
         <span className="hidden font-mono text-xs text-faint sm:inline">fastapi/full-stack-fastapi-template</span>
@@ -40,18 +40,18 @@ export function HeroSheet() {
         <svg viewBox="0 0 684 384" className="block h-auto w-full" role="img" aria-label="Architecture of fastapi/full-stack-fastapi-template: the browser reaches Traefik, which routes to the React frontend and the FastAPI backend; the backend uses PostgreSQL and sends email over SMTP.">
           <defs>
             <marker id="hs-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-              <path d="M0 0 L8 4 L0 8 z" fill="#62b6ff" />
+              <path d="M0 0 L8 4 L0 8 z" style={{ fill: "var(--color-cyan)" }} />
             </marker>
           </defs>
           {EDGES.map(([f, t, label]) => {
             const p = edgePath(byId[f], byId[t]);
             return (
               <g key={f + t}>
-                <path d={p.d} fill="none" stroke="#62b6ff" strokeOpacity="0.7" strokeWidth="1.25" markerEnd="url(#hs-arrow)" />
+                <path d={p.d} fill="none" style={{ stroke: "var(--color-cyan)" }} strokeOpacity="0.7" strokeWidth="1.25" markerEnd="url(#hs-arrow)" />
                 {label && (
                   <g>
-                    <rect x={p.mx - label.length * 3.4 - 6} y={p.my - 9} width={label.length * 6.8 + 12} height="18" rx="4" fill="#07080d" />
-                    <text x={p.mx} y={p.my + 4} textAnchor="middle" fontFamily="var(--font-geist-mono)" fontSize="11" fill="#a3a9b8">{label}</text>
+                    <rect x={p.mx - label.length * 3.4 - 6} y={p.my - 9} width={label.length * 6.8 + 12} height="18" rx="4" style={{ fill: "var(--color-ink-deep)" }} />
+                    <text x={p.mx} y={p.my + 4} textAnchor="middle" fontFamily="var(--font-geist-mono)" fontSize="11" style={{ fill: "var(--color-muted)" }}>{label}</text>
                   </g>
                 )}
               </g>
@@ -59,9 +59,9 @@ export function HeroSheet() {
           })}
           {NODES.map((n) => (
             <g key={n.id}>
-              <rect x={n.x} y={n.y} width={NODE.w} height={NODE.h} rx="8" fill="#11141c" stroke={n.tone} strokeWidth="1.5" />
-              <text x={n.x + 14} y={n.y + 22} fontFamily="var(--font-geist-sans)" fontSize="14" fontWeight="500" fill="#eef0f5">{n.title}</text>
-              <text x={n.x + 14} y={n.y + 39} fontFamily="var(--font-geist-mono)" fontSize="11" fill="#7a8296">{n.sub}</text>
+              <rect x={n.x} y={n.y} width={NODE.w} height={NODE.h} rx="8" strokeWidth="1.5" style={{ fill: "var(--color-paper)", stroke: n.tone }} />
+              <text x={n.x + 14} y={n.y + 22} fontFamily="var(--font-geist-sans)" fontSize="14" fontWeight="500" style={{ fill: "var(--color-chalk)" }}>{n.title}</text>
+              <text x={n.x + 14} y={n.y + 39} fontFamily="var(--font-geist-mono)" fontSize="11" style={{ fill: "var(--color-faint)" }}>{n.sub}</text>
             </g>
           ))}
         </svg>

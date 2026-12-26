@@ -48,8 +48,16 @@ export default function AboutPage() {
           </ul>
         </section>
         <section>
-          <h2 className="text-base font-medium text-chalk">No tracking</h2>
-          <p className="mt-2">No analytics, ads or third-party scripts. Your IP address is used only to count daily limits; the counters expire automatically.</p>
+          <h2 className="text-base font-medium text-chalk">What is counted and stored</h2>
+          <p className="mt-2">No ads, no third-party scripts and no analytics service. Your IP address is used to enforce daily limits; those counters expire automatically.</p>
+          <p className="mt-2">
+            To know how many people use the site, Blueprint keeps a few counts, visible only to its owner: how many analyses have run,
+            which public repositories were analysed (public names only; private repositories are counted, never named), how many AI
+            answers were written, and how many people signed in. Signed-in people are counted by a keyed hash of their GitHub ID,
+            never their name or email. Visitors are counted approximately, once per day, from a keyed hash that can&apos;t be turned
+            back into an IP address and can&apos;t link one day to the next.
+          </p>
+          <p className="mt-2">Your colour theme is kept in a small cookie so the page loads in the right colours.</p>
           <p className="mt-2">
             Your library lives in your own browser storage (localStorage): the public repositories you opened, the AI explanations
             you got and your conversations about them, so they survive a refresh, closing the tab or signing out. None of it is sent
@@ -65,6 +73,15 @@ export default function AboutPage() {
         <section>
           <h2 className="text-base font-medium text-chalk">Limits of the automatic checks</h2>
           <p className="mt-2">The security checks look for common mistakes with patterns. They can miss problems and occasionally flag something harmless. A clean result is not a security audit.</p>
+        </section>
+        <section>
+          <h2 className="text-base font-medium text-chalk">Who made this</h2>
+          <p className="mt-2">
+            Blueprint is made by Nezira Worku. More of her work is at{" "}
+            <a href="https://nezira.work" target="_blank" rel="noopener" className="text-chalk underline decoration-line-strong underline-offset-4">nezira.work</a>.
+            The code is open source on{" "}
+            <a href="https://github.com/Jennah198/blueprint" target="_blank" rel="noopener noreferrer" className="text-chalk underline decoration-line-strong underline-offset-4">GitHub</a>.
+          </p>
         </section>
       </div>
     </div>

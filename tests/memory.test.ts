@@ -94,3 +94,51 @@ describe("explore list", () => {
     expect(list[0].stack).toEqual(["FastAPI"]);
   });
 });
+
+describe("usage stats", () => {
+  it("counts analyses, unique repos, sign-ins and people without storing who", async () => {
+    vi.stubGlobal("localStorage", undefined);
+    const g = globalThis as Record<string, unknown>;
+    delete g.__blueprintMemory; delete g.__blueprintSets; delete g.__blueprintZ;
+    const s = await import("@/lib/server/stats");
+    await s.recordAnalysis({ fullName: "a/one", private: false }, "1.1.1.1");
+    await s.recordAnalysis({ fullName: "A/One", private: false }, "1.1.1.1");
+    await s.recordAnalysis({ fullName: "b/two", private: false }, "2.2.2.2");
+    await s.recordAnalysis({ fullName: "me/secret", private: true }, "2.2.2.2");
+    await s.recordSignIn(42);
+    await s.recordSignIn(42);
+    await s.recordSignIn(7);
+    await s.recordAi("explain");
+    const st = await s.readStats(7);
+    expect(st.analyses).toBe(4);
+    expect(st.privateAnalyses).toBe(1);
+    expect(st.uniqueRepos).toBe(2);
+    expect(st.users).toBe(2);
+    expect(st.signIns).toBe(3);
+    expect(st.people.today).toBe(2);
+    expect(st.days.at(-1)).toMatchObject({ analyses: 4, signIns: 3, newUsers: 2 });
+    expect(st.topRepos.map((r) => r.member)).not.toContain("me/secret");
+    expect(st.aiExplanations).toBe(1);
+    // nothing readable is kept about people
+    const sets = g.__blueprintSets as Map<string, Set<string>>;
+    const everything = JSON.stringify([...sets].map(([k, v]) => [k, [...v]]));
+    expect(everything).not.toMatch(/1\.1\.1\.1|2\.2\.2\.2|"42"|"7"/);
+  });
+
+  it("only lets listed GitHub accounts open the stats page", async () => {
+    const { isStatsAdmin } = await import("@/lib/server/stats");
+    expect(isStatsAdmin("jennah198")).toBe(true);
+    expect(isStatsAdmin("someone-else")).toBe(false);
+    expect(isStatsAdmin(undefined)).toBe(false);
+  });
+});
+
+describe("theme cookie", () => {
+  it("accepts only known themes", async () => {
+    const { validTheme } = await import("@/lib/theme");
+    expect(validTheme("paper")).toBe("paper");
+    expect(validTheme("cyanotype")).toBe("cyanotype");
+    expect(validTheme('"><script>')).toBe("ink");
+    expect(validTheme(undefined)).toBe("ink");
+  });
+});
