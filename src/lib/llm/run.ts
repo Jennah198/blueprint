@@ -2,7 +2,12 @@ import { z } from "zod";
 import type { Facts } from "../analyze";
 import { buildSectionContext, retrieve, SYSTEM_BASE } from "./context";
 import { complete, contextBudget, type ChatMessage, type Provider } from "./providers";
+import { cleanFiles, locate } from "./material";
 import { SECTION_TASKS, SECTIONS, SHAPES, type SectionData, type SectionId } from "./sections";
+import { fixPathsInText, verifySection, type Checks } from "./verify";
+
+/** Bump when prompts or verification change, so old cached explanations aren't served as new ones. */
+export const PROMPT_VERSION = "p2";
 
 /** Removes file references the model made up: only paths that exist in the repository survive. */
 export function keepRealFiles<T>(value: T, tree: Set<string>): T {
@@ -23,13 +28,15 @@ export function keepRealFiles<T>(value: T, tree: Set<string>): T {
   return walk(value) as T;
 }
 
-export async function explainSection<K extends SectionId>(section: K, facts: Facts, files: Record<string, string>, p: Provider): Promise<SectionData<K>> {
+export async function explainSection<K extends SectionId>(section: K, facts: Facts, rawFiles: Record<string, string>, p: Provider): Promise<{ data: SectionData<K>; checks: Checks }> {
+  // The AI and the verifier see the same text: secrets removed, prompt fence protected.
+  const files = cleanFiles(rawFiles);
   const context = buildSectionContext(section, facts, files, contextBudget(p));
-  const system = `${SYSTEM_BASE}\n\nTask: ${SECTION_TASKS[section]}\n\nReturn JSON with exactly this shape (keep strings concise; Markdown allowed inside long text fields):\n${SHAPES[section]}`;
-  const data = await complete(p, system, [{ role: "user", content: context }], SECTIONS[section] as unknown as z.ZodType<SectionData<K>>, {
+  const system = `${SYSTEM_BASE}\n\nTask: ${SECTION_TASKS[section]}\n\nReturn JSON with exactly this shape (Markdown allowed inside long text fields; leave a field empty rather than guess):\n${SHAPES[section]}`;
+  const raw = await complete(p, system, [{ role: "user", content: context }], SECTIONS[section] as unknown as z.ZodType<SectionData<K>>, {
     maxTokens: section === "interview" || section === "architecture" ? 3600 : 2800,
   });
-  return keepRealFiles(data, new Set(facts.tree));
+  return verifySection(section, keepRealFiles(raw, new Set(facts.tree)), facts, files);
 }
 
 export const CHAT_MODES = ["ask", "rederive", "interview"] as const;
@@ -40,12 +47,32 @@ export const ChatReply = z.object({
   sources: z.array(z.string()).default([]),
   confidence: z.string().default(""),
 });
-export type ChatReplyT = z.infer<typeof ChatReply>;
+/** What the browser gets: the model's cited sources (checked to exist) and, separately, the files it was shown. */
+export type ChatReplyT = z.infer<typeof ChatReply> & { read: string[]; unverifiedCode: number };
+
+/**
+ * Counts code blocks in a reply that claim to be from the repo but aren't. A block counts as found
+ * when most of its meaningful lines appear in the repository's files; blocks the model labelled as
+ * an example are skipped. Exported for tests.
+ */
+export function unverifiedCodeBlocks(reply: string, files: Record<string, string>): number {
+  let missing = 0;
+  for (const m of reply.matchAll(/(^|\n)([^\n]*)\n?```[\w+-]*\n([\s\S]*?)```/g)) {
+    if (/example|not from (this|the) repo|illustrat|sketch|pseudo/i.test(m[2])) continue;
+    const lines = m[3].split("\n").map((l) => l.trim()).filter((l) => l.length >= 8 && !/^(\.\.\.|…|#|\/\/)/.test(l));
+    if (!lines.length) continue;
+    const found = lines.filter((l) => locate(l, files)).length;
+    if (found / lines.length < 0.7) missing++;
+  }
+  return missing;
+}
 
 const MODE_PROMPTS: Record<ChatMode, string> = {
   ask: `Answer the user's question about this repository like a patient senior engineer.
 - Explain how and why, not just what; quote short code snippets (in Markdown code fences) when they help.
-- If the excerpts don't contain the answer, say what you'd look at next (file names) instead of guessing.
+- Answer the question first, in one or two sentences, then explain. Keep it under 300 words unless the question needs more.
+- Only quote code that appears in the excerpts, copied exactly. If you write illustrative code that isn't from the repo, label it "Example (not from this repo)".
+- If the excerpts don't contain the answer, say so plainly and name the files you'd look at next. Never guess.
 - "confidence": "grounded" if the code shown answers it, "partial" if partly, "not_found" if not.
 - "sources": the exact file paths you relied on.
 Return {"reply": "Markdown answer", "sources": ["exact/path"], "confidence": "grounded|partial|not_found"}`,
@@ -73,7 +100,8 @@ export function cleanHistory(raw: unknown): ChatMessage[] {
   return msgs;
 }
 
-export async function chat(mode: ChatMode, history: ChatMessage[], facts: Facts, files: Record<string, string>, p: Provider): Promise<ChatReplyT> {
+export async function chat(mode: ChatMode, history: ChatMessage[], facts: Facts, rawFiles: Record<string, string>, p: Provider): Promise<ChatReplyT> {
+  const files = cleanFiles(rawFiles);
   const msgs = history.length ? history : [{ role: "user" as const, content: "start" }];
   const lastUser = [...msgs].reverse().find((m) => m.role === "user")?.content ?? "";
   // retrieval looks at the latest question plus a little of the conversation for context
@@ -82,6 +110,8 @@ export async function chat(mode: ChatMode, history: ChatMessage[], facts: Facts,
   const system = `${SYSTEM_BASE}\n\n${MODE_PROMPTS[mode]}\n\n${context}`;
   const out = await complete(p, system, msgs, ChatReply, { maxTokens: mode === "ask" ? 2400 : 1500 });
   const cleaned = keepRealFiles(out, new Set(facts.tree));
-  if (!cleaned.sources.length && mode === "ask") cleaned.sources = used.slice(0, 3);
-  return cleaned;
+  fixPathsInText(cleaned, facts.tree); // wrong paths in the answer text are corrected or flagged
+  const confidence = ["grounded", "partial", "not_found"].includes(cleaned.confidence) ? cleaned.confidence : "";
+  // Sources are only what the model says it relied on (and that exist); the files it was shown are reported separately.
+  return { ...cleaned, confidence, read: used.slice(0, 8), unverifiedCode: unverifiedCodeBlocks(cleaned.reply, files) };
 }

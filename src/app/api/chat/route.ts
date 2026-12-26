@@ -7,7 +7,7 @@ import { getSession } from "@/lib/server/session";
 
 export const maxDuration = 120;
 
-/** POST { owner, repo, mode: ask|rederive|interview, messages: [{role, content}] } -> { reply, sources, confidence } */
+/** POST { owner, repo, mode: ask|rederive|interview, messages: [{role, content}] } -> { reply, sources (cited, checked to exist), read (files shown to the AI), confidence } */
 export async function POST(req: Request) {
   try {
     checkOrigin(req);
@@ -24,10 +24,15 @@ export async function POST(req: Request) {
     const ip = clientIp(req);
     const { facts, files } = await loadRepo(owner, repo, { onFetch: () => limitAnalyze(ip), session: getSession(req) });
     if (facts.repo.private && body.allowPrivateAi !== true) throw new HttpError("AI is off for this private repository until you turn it on.", 400, "consent");
-    await spendAi(provider, ip);
-    await recordAi("chat");
-    const out = await chat(mode, history, facts, files, provider);
-    return Response.json(out, { headers: { "Cache-Control": "no-store" } });
+    const refund = await spendAi(provider, ip);
+    try {
+      const out = await chat(mode, history, facts, files, provider);
+      await recordAi("chat");
+      return Response.json(out, { headers: { "Cache-Control": "no-store" } });
+    } catch (e) {
+      await refund(); // the provider failed: don't charge the visitor for it
+      throw e;
+    }
   } catch (e) {
     return errorResponse(e);
   }

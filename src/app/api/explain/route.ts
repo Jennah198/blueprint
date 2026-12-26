@@ -1,15 +1,26 @@
 import { validName } from "@/lib/github";
-import { explainSection } from "@/lib/llm/run";
+import { explainSection, PROMPT_VERSION } from "@/lib/llm/run";
 import { SECTION_IDS, type SectionId } from "@/lib/llm/sections";
-import { recordAi } from "@/lib/server/stats";
+import type { Checks } from "@/lib/llm/verify";
 import { checkOrigin, clientIp, errorResponse, HttpError, limitAnalyze, providerFrom, readJson, spendAi } from "@/lib/server/guard";
 import { loadRepo } from "@/lib/server/repo";
 import { getSession } from "@/lib/server/session";
-import { getJson, setJson } from "@/lib/server/store";
+import { recordAi } from "@/lib/server/stats";
+import { claim, getJson, release, setJson } from "@/lib/server/store";
 
 export const maxDuration = 120;
 
-/** POST { owner, repo, section, fresh? } -> the AI explanation for one part of the breakdown. */
+type Entry = { data: unknown; checks: Checks; by: string; at: string };
+const NO_STORE = { headers: { "Cache-Control": "no-store" } };
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * POST { owner, repo, section, fresh?, allowPrivateAi? } -> one verified AI explanation.
+ *
+ * Public explanations are shared per commit, prompt version and model tier: a Claude answer is never
+ * replaced by a smaller model's, and anyone can read the best one that exists. If two people ask for
+ * the same uncached explanation at once, one writes it and the other waits for it, so it's paid for once.
+ */
 export async function POST(req: Request) {
   try {
     checkOrigin(req);
@@ -21,29 +32,55 @@ export async function POST(req: Request) {
     const provider = providerFrom(req);
     const ip = clientIp(req);
     const { facts, files } = await loadRepo(owner, repo, { onFetch: () => limitAnalyze(ip), session: getSession(req) });
+    const by = provider.id === "anthropic" ? provider.model : `groq:${provider.model}`;
+
+    const write = async (): Promise<Entry> => {
+      const refund = await spendAi(provider, ip);
+      try {
+        const { data, checks } = await explainSection(section, facts, files, provider);
+        await recordAi("explain");
+        return { data, checks, by, at: new Date().toISOString() };
+      } catch (e) {
+        await refund(); // the provider failed: don't charge the visitor for it
+        throw e;
+      }
+    };
+
     if (facts.repo.private) {
       // Private code goes to the AI provider only when the visitor has said yes, and the answer is
       // never cached: it's returned to this visitor and forgotten.
       if (body.allowPrivateAi !== true) throw new HttpError("AI is off for this private repository until you turn it on.", 400, "consent");
-      await spendAi(provider, ip);
-      await recordAi("explain");
-      const data = await explainSection(section, facts, files, provider);
-      const by = provider.id === "anthropic" ? provider.model : `groq:${provider.model}`;
-      return Response.json({ data, by, at: new Date().toISOString(), cached: false }, { headers: { "Cache-Control": "no-store" } });
+      return Response.json({ ...(await write()), cached: false }, NO_STORE);
     }
-    const key = `ai:v1:${owner}/${repo}@${facts.repo.sha}:${section}`.toLowerCase();
-    // Explanations are about public code, so one visitor's result can be reused by the next.
-    // A visitor using their own key may ask for a fresh one.
-    if (!(body.fresh === true && provider.id !== "free")) {
-      const hit = await getJson<{ data: unknown; by: string; at: string }>(key);
-      if (hit) return Response.json({ ...hit, cached: true }, { headers: { "Cache-Control": "no-store" } });
+
+    const base = `ai:${PROMPT_VERSION}:${owner}/${repo}@${facts.repo.sha}:${section}`.toLowerCase();
+    const tier = provider.id === "anthropic" ? "claude" : "groq";
+    const readTiers = tier === "claude" ? ["claude"] : ["claude", "groq"];
+    const cached = async () => {
+      for (const t of readTiers) { const hit = await getJson<Entry>(`${base}:${t}`); if (hit) return hit; }
+      return null;
+    };
+    // Only a visitor using their own key may ask for a fresh one (the free allowance shouldn't pay twice).
+    const fresh = body.fresh === true && provider.id !== "free";
+    if (!fresh) { const hit = await cached(); if (hit) return Response.json({ ...hit, cached: true }, NO_STORE); }
+
+    const lock = `${base}:${tier}:lock`;
+    if (!(await claim(lock, 100))) {
+      // someone else is writing this explanation right now: wait for theirs instead of paying again
+      for (let i = 0; i < 45; i++) {
+        await sleep(2000);
+        const hit = await cached();
+        if (hit) return Response.json({ ...hit, cached: true }, NO_STORE);
+      }
+      throw new HttpError("This explanation is taking a while to write. Please try again in a minute.", 503, "busy");
     }
-    await spendAi(provider, ip);
-    await recordAi("explain");
-    const data = await explainSection(section, facts, files, provider);
-    const entry = { data, by: provider.id === "anthropic" ? provider.model : `groq:${provider.model}`, at: new Date().toISOString() };
-    await setJson(key, entry, 14 * 86400);
-    return Response.json({ ...entry, cached: false }, { headers: { "Cache-Control": "no-store" } });
+    try {
+      const entry = await write();
+      await setJson(`${base}:${tier}`, entry, 14 * 86400);
+      return Response.json({ ...entry, cached: false }, NO_STORE);
+    } finally {
+      await release(lock);
+    }
   } catch (e) {
     return errorResponse(e);
   }

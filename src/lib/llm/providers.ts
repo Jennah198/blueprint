@@ -52,21 +52,22 @@ export function extractJson(text: string): unknown {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function groq<T>(p: Provider, system: string, messages: ChatMessage[], schema: z.ZodType<T>, maxTokens: number): Promise<T> {
-  const body = JSON.stringify({
+  const body = (tokens: number) => JSON.stringify({
     model: p.model,
     messages: [{ role: "system", content: system }, ...messages],
     response_format: { type: "json_object" },
     reasoning_effort: "low",
-    max_completion_tokens: maxTokens,
-    temperature: 0.3,
+    max_completion_tokens: tokens,
+    temperature: 0.2, // low: explanations should be faithful, not creative
   });
+  let tokens = maxTokens;
   for (let attempt = 0; attempt < 3; attempt++) {
     let res: Response;
     try {
       res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
         method: "POST",
         headers: { Authorization: `Bearer ${p.key}`, "Content-Type": "application/json" },
-        body, cache: "no-store", signal: AbortSignal.timeout(90_000),
+        body: body(tokens), cache: "no-store", signal: AbortSignal.timeout(50_000),
       });
     } catch {
       throw new LlmError("Couldn't reach the AI provider. Please try again.", 502);
@@ -91,7 +92,8 @@ async function groq<T>(p: Provider, system: string, messages: ChatMessage[], sch
     try {
       const j = JSON.parse(text) as { choices?: { message?: { content?: string }; finish_reason?: string }[] };
       content = j.choices?.[0]?.message?.content ?? "";
-      if (j.choices?.[0]?.finish_reason === "length" && attempt < 1) continue;
+      // cut off mid-answer: retrying with the same limit would just be cut off again
+      if (j.choices?.[0]?.finish_reason === "length" && attempt < 1) { tokens = Math.round(tokens * 1.6); continue; }
     } catch {
       throw new LlmError("Unexpected reply from the AI provider.", 502);
     }

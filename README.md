@@ -58,8 +58,23 @@ Browser ──► Next.js (App Router) ──► GitHub API + raw.githubusercont
 * **Budget-aware.** Groq's free tier allows about 100 requests a day, so each section runs only when asked, sees a focused
   context (around 14k characters), and the result is cached per commit SHA for 14 days. Popular repos cost nothing after the
   first visitor. Anthropic keys get a much larger context.
-* **Grounded.** The model must return JSON of a known shape (validated with zod). File paths it mentions are checked against
-  the real tree and removed if they don't exist.
+* **Dense context.** Long code files are sent as an outline (imports, functions, classes, routes, models, decorators, as
+  exact lines with line numbers) followed by the start of the body, so a route defined on line 400 still reaches the model.
+  Each section picks files by what kind of code they are (a React `routes/` folder isn't the backend) and prefers the files
+  where routes or the data model were actually found. Questions follow imports one step, so the helper a route calls comes
+  along with the route.
+* **Checked, not trusted.** The model returns JSON of a known shape (zod), and then `src/lib/llm/verify.ts` checks every
+  claim it can before anyone sees it:
+  * endpoints must be detected routes, or come with a quoted line that really is in the code;
+  * technologies must be in the detected stack, entities in the parsed schema (names are corrected to the real ones),
+    suggested files must exist;
+  * security risks need a quoted line or a matching scanner finding, and the scanner's severity wins where they disagree
+    (it read values the model never sees);
+  * a decision whose evidence can't be found is kept only as "inferred", and "stated" needs a README or doc;
+  * code samples in chat answers are checked against the files, and samples that aren't from the repo are labelled.
+
+  Each answer says how many claims were checked and lists what was removed and why. Quotes are matched ignoring whitespace,
+  quote style and line wrapping, but never loosely enough to accept a different identifier.
 
 ## Security model
 
@@ -94,8 +109,12 @@ Blueprint takes untrusted input from two directions: visitors and repository con
   redirect keys elsewhere.
 
 **AI output and prompt injection**
-* Repository text is fenced in `<repository>` tags and the model is told it's data, never instructions. The model has no
-  tools, so injected text can at worst produce a wrong explanation.
+* Repository text is fenced in `<repository>` tags and the model is told it's data, never instructions. Any
+  `<repository>`-like tag inside a file is broken up first, so a file can't close the fence early. The model has no tools, so
+  injected text can at worst produce a wrong explanation, and the checks above catch most of those.
+* Secrets are removed before anything reaches an AI provider: known key formats (AWS, GitHub, Stripe, Anthropic, OpenAI,
+  Groq, Slack, Telegram, private keys, database URLs with passwords) and secret-named assignments. Committed `.env` files are
+  never sent at all; only the scanner reads them, and it reports names, never values.
 * AI Markdown is rendered without raw HTML (`react-markdown`, `skipHtml`), images are dropped, and only `http(s)` links work.
 * Diagrams are never written by the AI as Mermaid code. They are generated from structured data, every label is reduced to a
   safe character set, and Mermaid runs with `securityLevel: "strict"`.
@@ -167,7 +186,8 @@ tests/            vitest unit and live tests
 
 * Pattern-based checks can miss issues and occasionally flag harmless code. A clean result isn't an audit.
 * Very large repositories are sampled (the most informative ~120 files).
-* AI explanations can be wrong. That's why every one links to its sources.
+* AI explanations can still be wrong in ways a checker can't see, such as a fair-sounding but mistaken *reason* for a real
+  piece of code. Facts are checked; explanations are labelled as AI and link to their evidence so you can judge them.
 
 ## License
 
