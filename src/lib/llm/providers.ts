@@ -24,6 +24,16 @@ export function contextBudget(p: Provider): number {
   return p.id === "anthropic" ? 160_000 : 14_000;
 }
 
+/** "Please try again in 45m20.7s" → "in about 46 minutes". */
+export function resetIn(text: string): string {
+  const m = text.match(/try again in (?:(\d+)h)?(?:(\d+)m)?(?:([\d.]+)s)?/i);
+  if (!m || !(m[1] || m[2] || m[3])) return "";
+  const minutes = Math.ceil(Number(m[1] ?? 0) * 60 + Number(m[2] ?? 0) + Number(m[3] ?? 0) / 60);
+  if (minutes <= 1) return "in about a minute";
+  if (minutes < 90) return `in about ${minutes} minutes`;
+  return `in about ${Math.round(minutes / 60)} hours`;
+}
+
 export class LlmError extends Error {
   /** True when the failure happened on the site's own key (the free allowance), so it's Blueprint's problem to fix. */
   site = false;
@@ -75,6 +85,14 @@ async function groq<T>(p: Provider, system: string, messages: ChatMessage[], sch
       throw new LlmError("Couldn't reach the AI provider. Please try again.", 502);
     }
     if (res.status === 429) {
+      const why = await res.text().catch(() => "");
+      if (/per day|\b(TPD|RPD)\b/.test(why)) {
+        // the day's allowance is used up: waiting a few seconds won't help, so say when it comes back
+        const when = resetIn(why);
+        throw new LlmError(p.id === "free"
+          ? `The free AI has used up today's allowance${when ? `. It comes back ${when}` : ""}. You can add your own free Groq key in Settings to keep going.`
+          : `Your Groq key has used up today's allowance${when ? `. It comes back ${when}` : ""}.`, 429, "quota");
+      }
       const wait = Number(res.headers.get("retry-after")) || 8;
       if (wait <= 20 && attempt < 2) { await sleep(wait * 1000 + 300); continue; }
       throw new LlmError(p.id === "free"

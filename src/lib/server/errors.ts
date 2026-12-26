@@ -27,7 +27,7 @@ export function clean(message: string): string {
  */
 export function worthLogging(status: number, code?: string, site = false): boolean {
   if (code === "bad_output" || code === "upstream" || code === "refused") return true;
-  if (code === "busy" || code === "auth") return site;
+  if (code === "busy" || code === "auth" || code === "quota") return site;
   return status >= 500;
 }
 
