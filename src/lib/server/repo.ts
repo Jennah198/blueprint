@@ -4,7 +4,7 @@ import { fetchSnapshot, validName, RepoError, type Snapshot } from "../github";
 import type { Session } from "./session";
 import { getJson, localGet, localSet, setJson } from "./store";
 
-const FACTS_VERSION = "f5";
+const FACTS_VERSION = "f6";
 
 export type Loaded = { facts: Facts; files: Record<string, string> };
 

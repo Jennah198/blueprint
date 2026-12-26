@@ -30,7 +30,8 @@ function RouteTable({ routes }: { routes: Facts["routes"] }) {
           {routes.map((r, i) => (
             <tr key={i}>
               <td className="py-2 pr-3"><Badge tone={r.method === "GET" || r.method === "PAGE" ? "low" : r.method === "DELETE" ? "high" : r.method === "BOT" ? "good" : "medium"}>{r.method}</Badge></td>
-              <td className="break-all py-2 pr-3 font-mono text-[0.8rem]">{r.path}</td>
+              <td className="break-all py-2 pr-3 font-mono text-[0.8rem]">{r.path}
+                {r.declared && <span className="block text-[0.7rem] text-faint" title="The router this handler belongs to is mounted under a prefix">written as {r.declared}</span>}</td>
               <td className="py-2"><FileLink path={r.file} /></td>
             </tr>
           ))}

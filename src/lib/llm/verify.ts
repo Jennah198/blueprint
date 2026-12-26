@@ -66,7 +66,7 @@ export function verifySection<K extends SectionId>(section: K, input: SectionDat
     case "backend": {
       const b = d as unknown as SectionData<"backend">;
       const api = facts.routes.filter((r) => r.kind === "api");
-      const routes = new Map(api.map((r) => [routeKey(r.method, r.path), r]));
+      const routes = new Map(api.flatMap((r) => [[routeKey(r.method, r.path), r], ...(r.declared ? [[routeKey(r.method, r.declared), r] as const] : [])] as [string, typeof r][]));
       // Routers are often mounted under a prefix (FastAPI include_router, Express app.use("/api", router)),
       // so "/private/users/" is the detected "/users/" in private.py seen from outside.
       const prefixed = (method: string, path: string, file: string) => {

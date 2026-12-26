@@ -1,6 +1,7 @@
 /** Finds the URLs an app serves, from file names (Next.js) and from route declarations in code. */
 
-export type Route = { method: string; path: string; file: string; kind: "page" | "api" };
+/** `path` is the full URL path where it could be worked out; `declared` is the path as written next to the handler. */
+export type Route = { method: string; path: string; file: string; kind: "page" | "api"; declared?: string };
 
 const HTTP = ["get", "post", "put", "patch", "delete", "head", "options", "all", "use"];
 
@@ -14,6 +15,8 @@ function nextPathFromFile(file: string, base: "app" | "pages"): string {
 }
 
 export function findRoutes(tree: string[], files: Record<string, string>): Route[] {
+  const py = pythonMounts(files);
+  const js = jsMounts(files);
   const out: Route[] = [];
   const seen = new Set<string>();
   const add = (r: Route) => {
@@ -50,18 +53,19 @@ export function findRoutes(tree: string[], files: Record<string, string>): Route
   for (const [file, text] of Object.entries(files)) {
     if (/\.(t|j)sx?$|\.mjs$|\.cjs$/.test(file)) {
       // Express / Fastify / Hono / Koa-router:  app.get("/x", ...), router.post('/y', ...)
-      for (const x of text.matchAll(/\b(app|router|server|api|route|r|fastify|hono)\.(get|post|put|patch|delete|all)\(\s*["'`](\/[^"'`]*)["'`]/g)) {
-        add({ method: x[2].toUpperCase(), path: x[3], file, kind: "api" });
+      for (const x of text.matchAll(/\b(app|router|server|api|route|r|fastify|hono|\w+Router)\.(get|post|put|patch|delete|all)\(\s*["'`](\/[^"'`]*)["'`]/g)) {
+        add(withPrefix({ method: x[2].toUpperCase(), path: x[3], file, kind: "api" }, js.get(file)));
       }
     } else if (file.endsWith(".py")) {
       // FastAPI / Flask:  @app.get("/x"), @router.post("/y"), @app.route("/z", methods=[...])
-      for (const x of text.matchAll(/@\w+\.(get|post|put|patch|delete|route|api_route|websocket)\(\s*["']([^"']*)["']([^)]*)\)/g)) {
-        let method = x[1].toUpperCase();
+      for (const x of text.matchAll(/@(\w+)\.(get|post|put|patch|delete|route|api_route|websocket)\(\s*["']([^"']*)["']([^)]*)\)/g)) {
+        const [, owner, verb, declared, rest] = x;
+        let method = verb.toUpperCase();
         if (method === "ROUTE" || method === "API_ROUTE") {
-          const ms = x[3].match(/methods\s*=\s*\[([^\]]*)\]/);
+          const ms = rest.match(/methods\s*=\s*\[([^\]]*)\]/);
           method = ms ? ms[1].replace(/["'\s]/g, "").toUpperCase() || "GET" : "GET";
         }
-        add({ method, path: x[2] || "/", file, kind: "api" });
+        add(withPrefix({ method, path: declared || "/", file, kind: "api" }, py(file, owner)));
       }
       // Django urls.py:  path("x/", view), re_path(r"^y$", view)
       if (/urls\.py$/.test(file)) {
@@ -79,4 +83,132 @@ export function findRoutes(tree: string[], files: Record<string, string>): Route
     }
   }
   return out.filter((r) => HTTP.includes(r.method.toLowerCase()) ? r.method !== "USE" : true);
+}
+
+// ---- router prefixes --------------------------------------------------------------------------------
+// A handler declared as @router.get("/{id}") is really served at /api/v1/items/{id} once its router is
+// created with prefix="/items" and mounted with include_router(..., prefix="/api/v1"). These helpers
+// follow those mounts so routes show their full path.
+
+export function joinPath(a: string, b: string): string {
+  if (!a) return b || "/";
+  return (a.replace(/\/+$/, "") + (b === "" ? "" : b.startsWith("/") ? b : "/" + b)).replace(/\/{2,}/g, "/") || "/";
+}
+
+function withPrefix(r: Route, prefix: string | null | undefined): Route {
+  if (!prefix || prefix === "/") return r;
+  return { ...r, path: joinPath(prefix, r.path), declared: r.path };
+}
+
+const kw = (args: string, name: string) => args.match(new RegExp(`\\b${name}\\s*=\\s*([^,)]+)`))?.[1]?.trim();
+
+/** A string literal, an f-string with known constants, or settings.CONSTANT, resolved where possible. */
+function pyValue(expr: string | undefined, consts: Map<string, string>): string | null {
+  if (!expr) return null;
+  const lit = expr.match(/^[rf]?["']([^"']*)["']$/);
+  if (lit) return lit[1].replace(/\{([\w.]+)\}/g, (_, n: string) => consts.get(n.split(".").pop()!) ?? "");
+  const name = expr.split(".").pop()!;
+  return consts.get(name) ?? null;
+}
+
+function pyModuleFile(base: string, files: Record<string, string>): string | undefined {
+  const want = [`${base}.py`, `${base}/__init__.py`];
+  return Object.keys(files).find((p) => want.some((w) => p === w || p.endsWith("/" + w)));
+}
+
+/** What a name used in a Python file refers to: a router variable in some file, or a module. */
+function pyResolve(file: string, name: string, files: Record<string, string>): { file: string; var?: string } | null {
+  const text = files[file] ?? "";
+  if (new RegExp(`^\\s*${name}\\s*=`, "m").test(text)) return { file, var: name };
+  const dir = file.split("/").slice(0, -1);
+  for (const m of text.matchAll(/^[ \t]*from[ \t]+(\.*)([\w.]*)[ \t]+import[ \t]+(?:\(([^)]*)\)|([\w \t,]+))/gm)) {
+    const names = (m[3] ?? m[4]).split(",").map((x) => x.trim().split(/\s+as\s+/)).filter((n) => n[0]);
+    const hit = names.find((n) => (n[1] ?? n[0]) === name);
+    if (!hit) continue;
+    const mod = m[2].replace(/\./g, "/");
+    const base = m[1] ? [...dir.slice(0, dir.length - (m[1].length - 1)), mod].filter(Boolean).join("/") : mod;
+    const asModule = pyModuleFile(base ? `${base}/${hit[0]}` : hit[0], files);
+    if (asModule) return { file: asModule };
+    const inModule = pyModuleFile(base, files);
+    if (inModule) return { file: inModule, var: hit[0] };
+  }
+  return null;
+}
+
+/** Returns a lookup: (file, router variable) -> full prefix. */
+export function pythonMounts(files: Record<string, string>): (file: string, v: string) => string | null {
+  const consts = new Map<string, string>();
+  const own = new Map<string, string>(); // file#var -> prefix given when the router was created
+  const parent = new Map<string, { at: string; prefix: string }>(); // child file#var -> where it's mounted
+  const pyFiles = Object.entries(files).filter(([p]) => p.endsWith(".py"));
+  for (const [, text] of pyFiles) {
+    for (const m of text.matchAll(/^\s*([A-Z][A-Z0-9_]*)\s*(?::\s*[\w\[\]]+)?\s*=\s*["']([^"']*)["']/gm)) if (!consts.has(m[1])) consts.set(m[1], m[2]);
+  }
+  for (const [file, text] of pyFiles) {
+    for (const m of text.matchAll(/^\s*(\w+)\s*=\s*(APIRouter|Blueprint|FastAPI|Flask)\(([^)]*)\)/gm)) {
+      const p = pyValue(kw(m[3], m[2] === "Blueprint" ? "url_prefix" : "prefix"), consts);
+      own.set(`${file}#${m[1]}`, p ?? "");
+    }
+    for (const m of text.matchAll(/(\w+)\.(include_router|register_blueprint)\(\s*([\w.]+)\s*(?:,([^)]*))?\)/g)) {
+      const [, host, how, child, args = ""] = m;
+      const prefix = pyValue(kw(args, how === "register_blueprint" ? "url_prefix" : "prefix"), consts) ?? "";
+      const [head, tail] = child.includes(".") ? [child.split(".")[0], child.split(".").slice(1).join(".")] : [child, undefined];
+      const target = pyResolve(file, head, files);
+      if (!target) continue;
+      const key = `${target.file}#${tail ?? target.var ?? head}`;
+      if (!parent.has(key)) parent.set(key, { at: `${file}#${host}`, prefix });
+    }
+  }
+  const memo = new Map<string, string>();
+  const full = (key: string, depth = 0): string => {
+    if (memo.has(key)) return memo.get(key)!;
+    if (depth > 8) return "";
+    const up = parent.get(key);
+    const value = joinPath(joinPath(up ? full(up.at, depth + 1) : "", up?.prefix ?? ""), own.get(key) ?? "");
+    memo.set(key, value === "/" ? "" : value);
+    return memo.get(key)!;
+  };
+  const known = (key: string) => own.has(key) || parent.has(key);
+  return (file, v) => {
+    let key = `${file}#${v}`;
+    if (!known(key)) {
+      // the router is created elsewhere and imported here: `from app.api import bp`, then `@bp.route(...)`
+      const t = pyResolve(file, v, files);
+      if (t?.var) key = `${t.file}#${t.var}`;
+    }
+    return known(key) ? full(key) || null : null;
+  };
+}
+
+/** Express-style mounts: app.use("/api/users", usersRouter) -> every route in that router's file gets the prefix. */
+export function jsMounts(files: Record<string, string>): Map<string, string> {
+  const direct = new Map<string, { prefix: string; from: string }>();
+  const paths = Object.keys(files);
+  const resolve = (from: string, spec: string) => {
+    if (!spec.startsWith(".")) return undefined;
+    const parts: string[] = [];
+    for (const x of [...from.split("/").slice(0, -1), ...spec.split("/")]) { if (x === "..") parts.pop(); else if (x && x !== ".") parts.push(x); }
+    const base = parts.join("/");
+    return paths.find((p) => [base, ...[".js", ".ts", ".mjs", ".cjs", "/index.js", "/index.ts"].map((e) => base + e)].includes(p));
+  };
+  for (const [file, text] of Object.entries(files)) {
+    if (!/\.(m?[jt]s|cjs)$/.test(file)) continue;
+    for (const m of text.matchAll(/\b\w+\.(?:use|route|register)\(\s*["'`](\/[^"'`]*)["'`]\s*,\s*(?:require\(\s*["']([^"']+)["']\s*\)|(\w+))/g)) {
+      const [, prefix, required, ident] = m;
+      let spec = required;
+      if (!spec && ident) {
+        spec = (text.match(new RegExp(`import\\s+${ident}\\s+from\\s+["']([^"']+)["']`))?.[1]
+          ?? text.match(new RegExp(`(?:const|let|var)\\s+${ident}\\s*=\\s*require\\(\\s*["']([^"']+)["']`))?.[1]) ?? "";
+      }
+      const target = spec && resolve(file, spec);
+      if (target && !direct.has(target)) direct.set(target, { prefix, from: file });
+    }
+  }
+  const out = new Map<string, string>();
+  const full = (f: string, depth = 0): string => {
+    const d = direct.get(f);
+    return d && depth < 6 ? joinPath(full(d.from, depth + 1), d.prefix) : "";
+  };
+  for (const f of direct.keys()) out.set(f, full(f));
+  return out;
 }
