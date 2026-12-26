@@ -9,7 +9,7 @@ import { BackendTab, DataTab, FrontendTab } from "./tabs/Code";
 import { DecisionsTab, SecurityTab } from "./tabs/Review";
 import { AskTab, InterviewTab } from "./tabs/Learn";
 import { installHref, signInHref, useAuth } from "./Auth";
-import { Check } from "lucide-react";
+import { Check, Link2 } from "lucide-react";
 import { rememberVisit } from "@/lib/memory";
 import { btnPrimary, btnSecondary, RepoContext, TitleBlock } from "./ui";
 
@@ -117,12 +117,15 @@ export function Explorer({ owner, repo }: { owner: string; repo: string }) {
             </a>
             {r.description && <p className="mt-3 leading-7 text-muted">{r.description}</p>}
           </div>
+          <div className="flex w-64 flex-col items-stretch gap-2">
           <TitleBlock className="w-64" rows={[
             ["Stars", <span key="s" className="tabular-nums">{r.stars.toLocaleString("en-US")}</span>],
             ["Files", <span key="f" className="tabular-nums">{facts.totals.files.toLocaleString("en-US")}</span>],
             ["License", r.license ?? "none"],
             ["Rev", r.sha.slice(0, 7)],
           ]} />
+          {!r.private && <CopyLink />}
+          </div>
         </header>
 
         {r.private && (
@@ -199,5 +202,18 @@ function Loading({ owner, repo }: { owner: string; repo: string }) {
         ))}
       </ol>
     </div>
+  );
+}
+
+/** Copies this report's link, keeping the open tab. Hidden for private repos: their link only works for people with access. */
+function CopyLink() {
+  const [done, setDone] = useState(false);
+  return (
+    <button type="button" className={`${btnSecondary} justify-center`} onClick={async () => {
+      try { await navigator.clipboard.writeText(window.location.href); setDone(true); setTimeout(() => setDone(false), 2000); } catch { /* clipboard blocked: nothing to do */ }
+    }}>
+      {done ? <Check size={15} strokeWidth={1.5} aria-hidden /> : <Link2 size={15} strokeWidth={1.5} aria-hidden />}
+      <span aria-live="polite">{done ? "Link copied" : "Copy link"}</span>
+    </button>
   );
 }
