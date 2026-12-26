@@ -5,14 +5,18 @@
  * - We never fetch a URL the visitor typed. We parse it into an owner and a repo name, check both
  *   against GitHub's own naming rules, and only ever call two fixed hosts: api.github.com and
  *   raw.githubusercontent.com. That rules out server-side request forgery (SSRF).
- * - If the server has a GITHUB_TOKEN, that token might be able to see private repos. We refuse any
- *   repo that GitHub marks private, so a visitor can never read the token owner's private code.
+ * - If the server has a GITHUB_TOKEN, that token might be able to see private repos. With the server
+ *   token we refuse any repo that GitHub marks private, so a visitor can never read the token owner's
+ *   private code. Private repos are read only with the signed-in visitor's own GitHub App user token,
+ *   which GitHub limits to repos that person can access AND the owner installed Blueprint on.
  * - Every download has a size cap, so a huge repo cannot exhaust memory.
  */
 
 export class RepoError extends Error {
+  code?: string;
   constructor(message: string, public status = 400) {
     super(message);
+    if (status === 404) this.code = "not_found";
   }
 }
 
@@ -58,6 +62,7 @@ export type RepoMeta = {
   sizeKB: number;
   pushedAt: string | null;
   url: string;
+  private: boolean;
 };
 
 export type Snapshot = {
@@ -72,18 +77,20 @@ export type Snapshot = {
 const API = "https://api.github.com";
 const RAW = "https://raw.githubusercontent.com";
 
-function headers(): HeadersInit {
+function headers(token?: string): HeadersInit {
   const h: Record<string, string> = {
     Accept: "application/vnd.github+json",
     "X-GitHub-Api-Version": "2022-11-28",
     "User-Agent": "blueprint-repo-explainer",
   };
-  if (process.env.GITHUB_TOKEN) h.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
+  const t = token ?? process.env.GITHUB_TOKEN;
+  if (t) h.Authorization = `Bearer ${t}`;
   return h;
 }
 
-async function gh<T>(path: string): Promise<T> {
-  const res = await fetch(API + path, { headers: headers(), cache: "no-store", signal: AbortSignal.timeout(15000) });
+async function gh<T>(path: string, token?: string): Promise<T> {
+  const res = await fetch(API + path, { headers: headers(token), cache: "no-store", signal: AbortSignal.timeout(15000) });
+  if (res.status === 401 && token) throw new RepoError("Your GitHub sign-in has expired. Please sign in again.", 401);
   if (res.status === 404) throw new RepoError("Repository not found. Is it public, and is the name right?", 404);
   if (res.status === 403 || res.status === 429) {
     throw new RepoError("GitHub is rate-limiting this server right now. Try again in a few minutes.", 429);
@@ -153,16 +160,19 @@ function rawUrl(owner: string, repo: string, sha: string, path: string) {
   return `${RAW}/${owner}/${repo}/${sha}/${path.split("/").map(encodeURIComponent).join("/")}`;
 }
 
-async function readFiles(meta: RepoMeta, paths: string[]): Promise<Record<string, string>> {
+async function readFiles(meta: RepoMeta, paths: string[], token?: string): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
   let i = 0;
   async function worker() {
     while (i < paths.length) {
       const path = paths[i++];
       try {
-        const res = await fetch(rawUrl(meta.owner, meta.name, meta.sha, path), {
-          cache: "no-store", signal: AbortSignal.timeout(15000),
-        });
+        // Private files come through the API with the visitor's token; public ones from the raw host.
+        const res = token
+          ? await fetch(`${API}/repos/${meta.owner}/${meta.name}/contents/${path.split("/").map(encodeURIComponent).join("/")}?ref=${meta.sha}`, {
+            headers: { ...headers(token), Accept: "application/vnd.github.raw" }, cache: "no-store", signal: AbortSignal.timeout(15000),
+          })
+          : await fetch(rawUrl(meta.owner, meta.name, meta.sha, path), { cache: "no-store", signal: AbortSignal.timeout(15000) });
         if (!res.ok) continue;
         const text = await res.text();
         if (text.length <= 150_000 && !text.includes("\u0000")) out[path] = text;
@@ -181,29 +191,33 @@ type GhRepo = {
   topics?: string[]; default_branch: string; size: number; pushed_at: string | null; html_url: string;
 };
 
-export async function fetchSnapshot(owner: string, repo: string): Promise<Snapshot> {
+/**
+ * `userToken` is the signed-in visitor's GitHub App token. Without it, only public repos are allowed.
+ */
+export async function fetchSnapshot(owner: string, repo: string, userToken?: string): Promise<Snapshot> {
   if (!validName(owner, repo)) throw new RepoError("Invalid repository name.");
-  const r = await gh<GhRepo>(`/repos/${owner}/${repo}`);
-  if (r.private) throw new RepoError("Repository not found. Is it public, and is the name right?", 404);
-  const branch = await gh<{ commit: { sha: string } }>(`/repos/${owner}/${repo}/branches/${encodeURIComponent(r.default_branch)}`);
+  const t = userToken;
+  const r = await gh<GhRepo>(`/repos/${owner}/${repo}`, t);
+  if (r.private && !t) throw new RepoError("Repository not found. Is it public, and is the name right?", 404);
+  const branch = await gh<{ commit: { sha: string } }>(`/repos/${owner}/${repo}/branches/${encodeURIComponent(r.default_branch)}`, t);
   const meta: RepoMeta = {
     owner: r.owner.login, name: r.name, fullName: r.full_name, description: r.description,
     homepage: r.homepage && /^https?:\/\//.test(r.homepage) ? r.homepage : null,
     stars: r.stargazers_count, forks: r.forks_count,
     license: r.license?.spdx_id && r.license.spdx_id !== "NOASSERTION" ? r.license.spdx_id : r.license?.name ?? null,
     topics: (r.topics || []).slice(0, 20), defaultBranch: r.default_branch, sha: branch.commit.sha,
-    sizeKB: r.size, pushedAt: r.pushed_at, url: r.html_url,
+    sizeKB: r.size, pushedAt: r.pushed_at, url: r.html_url, private: r.private,
   };
   const [languages, treeRes, commits] = await Promise.all([
-    gh<Record<string, number>>(`/repos/${owner}/${repo}/languages`),
+    gh<Record<string, number>>(`/repos/${owner}/${repo}/languages`, t),
     gh<{ tree: { path: string; type: string; size?: number }[]; truncated: boolean }>(
-      `/repos/${owner}/${repo}/git/trees/${meta.sha}?recursive=1`),
+      `/repos/${owner}/${repo}/git/trees/${meta.sha}?recursive=1`, t),
     gh<{ sha: string; commit: { message: string; author: { date: string } | null } }[]>(
-      `/repos/${owner}/${repo}/commits?per_page=40&sha=${meta.sha}`).catch(() => []),
+      `/repos/${owner}/${repo}/commits?per_page=40&sha=${meta.sha}`, t).catch(() => []),
   ]);
   const tree = treeRes.tree.filter((t) => t.type === "blob").slice(0, 50_000)
     .map((t) => ({ path: t.path, size: t.size ?? 0 }));
-  const files = await readFiles(meta, chooseFiles(tree));
+  const files = await readFiles(meta, chooseFiles(tree), r.private ? t : undefined);
   return {
     meta, languages, tree, truncated: treeRes.truncated, files,
     commits: commits.map((c) => ({

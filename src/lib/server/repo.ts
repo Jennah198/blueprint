@@ -1,14 +1,46 @@
 import "server-only";
 import { buildFacts, type Facts } from "../analyze";
 import { fetchSnapshot, validName, RepoError, type Snapshot } from "../github";
+import type { Session } from "./session";
 import { getJson, localGet, localSet, setJson } from "./store";
 
-const FACTS_VERSION = "f4";
+const FACTS_VERSION = "f5";
 
 export type Loaded = { facts: Facts; files: Record<string, string> };
 
-/** Loads a repository, reusing recent work so GitHub isn't asked twice within a few minutes. */
-export async function loadRepo(owner: string, repo: string, opts: { onFetch?: () => Promise<void> } = {}): Promise<Loaded & { cached: boolean }> {
+/**
+ * Loads a repository. Public repos are shared between visitors through the caches. If the repo isn't
+ * public and the visitor is signed in, it's read with their own token and kept only in this server's
+ * memory under their user id, briefly: private code never enters the shared cache.
+ */
+export async function loadRepo(owner: string, repo: string, opts: { onFetch?: () => Promise<void>; session?: Session | null } = {}): Promise<Loaded & { cached: boolean }> {
+  try {
+    return await loadPublic(owner, repo, opts);
+  } catch (e) {
+    if (!(e instanceof RepoError) || e.status !== 404 || !opts.session) throw e;
+    return loadPrivate(owner, repo, opts.session, opts.onFetch);
+  }
+}
+
+async function loadPrivate(owner: string, repo: string, session: Session, onFetch?: () => Promise<void>): Promise<Loaded & { cached: boolean }> {
+  const key = `psnap:${session.uid}:${owner}/${repo}`.toLowerCase();
+  const hit = localGet<Snapshot>(key);
+  if (hit) return { facts: buildFacts(hit), files: hit.files, cached: true };
+  await onFetch?.();
+  let snap: Snapshot;
+  try {
+    snap = await fetchSnapshot(owner, repo, session.token);
+  } catch (e) {
+    if (e instanceof RepoError && e.status === 404) {
+      throw Object.assign(new RepoError("Not found. If it's private, the owner needs to give Blueprint access to it, and you need access on GitHub.", 404), { code: "no_access" });
+    }
+    throw e;
+  }
+  localSet(key, snap, 600);
+  return { facts: buildFacts(snap), files: snap.files, cached: false };
+}
+
+async function loadPublic(owner: string, repo: string, opts: { onFetch?: () => Promise<void> }): Promise<Loaded & { cached: boolean }> {
   if (!validName(owner, repo)) throw new RepoError("Invalid repository name.");
   const id = `${owner}/${repo}`.toLowerCase();
   const snap = localGet<Snapshot>(`snap:${id}`);
@@ -28,10 +60,10 @@ export async function loadRepo(owner: string, repo: string, opts: { onFetch?: ()
 }
 
 /** Facts only (no file contents): served from the shared cache when another visitor just analysed it. */
-export async function loadFacts(owner: string, repo: string, onFetch: () => Promise<void>): Promise<Facts> {
+export async function loadFacts(owner: string, repo: string, onFetch: () => Promise<void>, session?: Session | null): Promise<Facts> {
   if (!validName(owner, repo)) throw new RepoError("Invalid repository name.");
   const id = `${owner}/${repo}`.toLowerCase();
   const latest = await getJson<{ facts: Facts }>(`latest:${FACTS_VERSION}:${id}`);
   if (latest) return latest.facts;
-  return (await loadRepo(owner, repo, { onFetch })).facts;
+  return (await loadRepo(owner, repo, { onFetch, session })).facts;
 }

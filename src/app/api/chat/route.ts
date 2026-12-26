@@ -2,6 +2,7 @@ import { validName } from "@/lib/github";
 import { chat, CHAT_MODES, cleanHistory, type ChatMode } from "@/lib/llm/run";
 import { checkOrigin, clientIp, errorResponse, HttpError, limitAnalyze, providerFrom, readJson, spendAi } from "@/lib/server/guard";
 import { loadRepo } from "@/lib/server/repo";
+import { getSession } from "@/lib/server/session";
 
 export const maxDuration = 120;
 
@@ -9,7 +10,7 @@ export const maxDuration = 120;
 export async function POST(req: Request) {
   try {
     checkOrigin(req);
-    const body = await readJson<{ owner?: unknown; repo?: unknown; mode?: unknown; messages?: unknown }>(req, 60_000);
+    const body = await readJson<{ owner?: unknown; repo?: unknown; mode?: unknown; messages?: unknown; allowPrivateAi?: unknown }>(req, 60_000);
     const owner = String(body.owner ?? ""), repo = String(body.repo ?? "");
     const mode = String(body.mode ?? "ask") as ChatMode;
     if (!validName(owner, repo)) throw new HttpError("Invalid repository name.", 400);
@@ -20,7 +21,8 @@ export async function POST(req: Request) {
     }
     const provider = providerFrom(req);
     const ip = clientIp(req);
-    const { facts, files } = await loadRepo(owner, repo, { onFetch: () => limitAnalyze(ip) });
+    const { facts, files } = await loadRepo(owner, repo, { onFetch: () => limitAnalyze(ip), session: getSession(req) });
+    if (facts.repo.private && body.allowPrivateAi !== true) throw new HttpError("AI is off for this private repository until you turn it on.", 400, "consent");
     await spendAi(provider, ip);
     const out = await chat(mode, history, facts, files, provider);
     return Response.json(out, { headers: { "Cache-Control": "no-store" } });

@@ -299,7 +299,7 @@ describe("request guards", () => {
 
 function fakeFacts(paths: string[]) {
   return {
-    repo: { owner: "o", name: "r", fullName: "o/r", description: "demo", homepage: null, stars: 1, forks: 0, license: "MIT", topics: [], defaultBranch: "main", sha: "abc", sizeKB: 1, pushedAt: null, url: "https://github.com/o/r" },
+    repo: { owner: "o", name: "r", fullName: "o/r", description: "demo", homepage: null, stars: 1, forks: 0, license: "MIT", topics: [], defaultBranch: "main", sha: "abc", sizeKB: 1, pushedAt: null, url: "https://github.com/o/r", private: false },
     languages: [{ name: "TypeScript", pct: 100 }], totals: { files: paths.length, readFiles: paths.length, truncated: false },
     dirs: [], keyFiles: paths.map((p) => ({ path: p, why: "" })), manifests: [], compose: [], stack: [], routes: [],
     dataModel: { entities: [], relations: [], sources: [] }, env: [], security: { findings: [], good: [] },
