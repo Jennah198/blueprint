@@ -38,7 +38,7 @@ cookie, so the server renders the right colours on the first paint with no flash
 
 **Usage stats** (`/stats`) show the owner how many analyses have run, unique public repos, signed-in users, approximate
 daily, weekly and monthly visitors, AI answers written, a 30-day chart and the most analysed repos. Only GitHub logins in
-`STATS_ADMINS` can open it (everyone else gets a 404). It stores no names, emails or IPs: users are a keyed hash of their
+`STATS_ADMINS` can open it (everyone else is sent to the home page, and never sees a link to it). It stores no names, emails or IPs: users are a keyed hash of their
 GitHub ID, visitors a HyperLogLog of a keyed hash of IP + day. It needs Upstash Redis to be permanent; without it the page
 says the numbers are per instance and reset.
 

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
-import { notFound } from "next/navigation";
+import { redirect } from "next/navigation";
 import { SESSION_COOKIE, sessionFromCookie } from "@/lib/server/session";
 import { isStatsAdmin, readStats } from "@/lib/server/stats";
 
@@ -8,10 +8,10 @@ export const metadata: Metadata = { title: "Usage", robots: { index: false, foll
 
 const n = (x: number) => x.toLocaleString("en-US");
 
-/** Private: only the GitHub accounts in STATS_ADMINS can open it. Everyone else gets a plain 404. */
+/** Private: only the GitHub accounts in STATS_ADMINS can open it. Everyone else is sent to the home page. */
 export default async function StatsPage() {
   const session = sessionFromCookie((await cookies()).get(SESSION_COOKIE)?.value);
-  if (!session || !isStatsAdmin(session.login)) notFound();
+  if (!session || !isStatsAdmin(session.login)) redirect("/"); // others just land on the home page
   const s = await readStats(30);
   const max = Math.max(1, ...s.days.map((d) => d.analyses));
   const last7 = s.days.slice(-7).reduce((a, d) => a + d.analyses, 0);

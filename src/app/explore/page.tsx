@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { redirect } from "next/navigation";
 import { viewerIsAdmin } from "@/lib/server/stats";
 import { RepoCard } from "@/components/RepoCard";
 import { listExplored } from "@/lib/server/explore";
@@ -13,7 +13,7 @@ function ago(ts: number) {
 }
 
 export default async function ExplorePage() {
-  if (!(await viewerIsAdmin())) notFound(); // activity data: site owner only
+  if (!(await viewerIsAdmin())) redirect("/"); // activity data: site owner only; others just land on the home page
   const items = await listExplored(60);
   return (
     <div className="mx-auto max-w-6xl px-6 pb-24 pt-12">
