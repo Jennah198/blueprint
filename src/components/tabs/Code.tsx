@@ -6,7 +6,7 @@ import { erDiagram } from "@/lib/diagrams";
 import { AiBlock } from "../AiBlock";
 import { Markdown } from "../Markdown";
 import { Mermaid } from "../Mermaid";
-import { Badge, Empty, FileLink, Panel, SourceTag } from "../ui";
+import { Badge, Empty, Evidence, FileLink, Panel, SourceTag } from "../ui";
 
 const BACKEND_CATS = new Set(["Backend framework", "API style", "Auth & security", "Validation", "Messaging & queues", "Payments", "Cloud & storage", "AI / ML", "Realtime", "Bots & messaging APIs", "Scraping & automation", "Observability"]);
 const FRONTEND_CATS = new Set(["Frontend framework", "Mobile / desktop", "UI & styling", "State & data fetching"]);
@@ -73,7 +73,7 @@ export function BackendTab({ facts }: { facts: Facts }) {
                     <li key={i} className="flex gap-3">
                       <span className="font-mono text-xs tabular-nums text-faint">{String(i + 1).padStart(2, "0")}</span>
                       <div><p className="text-sm font-medium">{l.name}</p><p className="text-sm text-muted">{l.responsibility}</p>
-                        {l.files.length > 0 && <p className="mt-1 flex flex-wrap gap-x-3">{l.files.map((f) => <FileLink key={f} path={f} />)}</p>}</div>
+                      {l.files.length > 0 && <p className="mt-1 flex flex-wrap gap-x-3">{l.files.map((f) => <FileLink key={f} path={f} />)}</p>}</div>
                     </li>
                   ))}
                 </ol>
@@ -86,6 +86,7 @@ export function BackendTab({ facts }: { facts: Facts }) {
                     <li key={i} className="py-2 text-sm first:pt-0">
                       <span className="mr-2 font-mono text-xs text-muted">{e.method}</span><span className="font-mono text-[0.8rem]">{e.path}</span>
                       <p className="text-muted">{e.purpose} {e.file && <FileLink path={e.file} className="ml-1" />}</p>
+                      {e.evidence && <Evidence quote={e.evidence} />}
                     </li>
                   ))}
                 </ul>
@@ -96,6 +97,7 @@ export function BackendTab({ facts }: { facts: Facts }) {
                 <div className="space-y-4">
                   {d.logic.map((l, i) => (
                     <div key={i}><h4 className="text-sm font-medium">{l.title}</h4><Markdown text={l.explanation} className="text-sm text-muted" />
+                      {l.evidence && <Evidence quote={l.evidence} file={l.files[0]} />}
                       {l.files.length > 0 && <p className="mt-1 flex flex-wrap gap-x-3">{l.files.map((f) => <FileLink key={f} path={f} />)}</p>}</div>
                   ))}
                 </div>

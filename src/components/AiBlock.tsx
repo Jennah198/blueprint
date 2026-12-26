@@ -5,10 +5,11 @@ import { PenLine, RefreshCw } from "lucide-react";
 import { api, ApiError } from "@/lib/client";
 import type { SectionData, SectionId } from "@/lib/llm/sections";
 import { loadExplanation, saveExplanation } from "@/lib/memory";
+import type { Checks } from "@/lib/llm/verify";
 import { useSettings } from "./Settings";
 import { btnPrimary, btnQuiet, RepoContext, SourceTag } from "./ui";
 
-type Result<K extends SectionId> = { data: SectionData<K>; by: string; at: string; cached: boolean; sha?: string; remembered?: boolean };
+type Result<K extends SectionId> = { data: SectionData<K>; by: string; at: string; cached: boolean; sha?: string; remembered?: boolean; checks?: Checks };
 const memo = new Map<string, Result<SectionId>>();
 
 const LOADING_LINES: Record<SectionId, string> = {
@@ -32,7 +33,7 @@ export function useExplain<K extends SectionId>(section: K, auto = false) {
     if (inPage) return inPage;
     if (isPrivate) return null; // private repos are never written to this browser's storage
     const saved = loadExplanation<SectionData<K>>(fullName, section);
-    return saved ? { data: saved.data, by: saved.by, at: saved.at, cached: true, sha: saved.sha, remembered: true } : null;
+    return saved ? { data: saved.data, by: saved.by, at: saved.at, checks: saved.checks, cached: true, sha: saved.sha, remembered: true } : null;
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
@@ -44,7 +45,7 @@ export function useExplain<K extends SectionId>(section: K, auto = false) {
       const r = await api<Result<K>>("/api/explain", { owner, repo, section, fresh, allowPrivateAi: isPrivate && aiAllowed }, settings);
       const withSha = { ...r, sha };
       memo.set(key, withSha as Result<SectionId>);
-      if (!isPrivate) saveExplanation(fullName, section, { sha, data: r.data, by: r.by, at: r.at });
+      if (!isPrivate) saveExplanation(fullName, section, { sha, data: r.data, by: r.by, at: r.at, checks: r.checks });
       setResult(withSha);
     } catch (e) {
       setError(e instanceof ApiError ? e : new ApiError("Something went wrong.", 0));
@@ -93,6 +94,7 @@ export function AiBlock<K extends SectionId>({ section, auto = false, intro, chi
         </div>
         {stale && <p className="text-xs text-amber">Written for an earlier commit ({result.sha!.slice(0, 7)}). The code may have changed since</p>}
         {error && <p role="alert" className="text-sm text-amber">{error.message}</p>}
+        {result.checks && <CheckNote checks={result.checks} />}
         {children(result.data)}
       </div>
     );
@@ -124,5 +126,23 @@ export function AiBlock<K extends SectionId>({ section, auto = false, intro, chi
         </div>
       )}
     </div>
+  );
+}
+
+/** Tells the reader what the server checked, and what it removed, before showing an AI answer. */
+function CheckNote({ checks }: { checks: Checks }) {
+  if (!checks.checked) return null;
+  const kept = checks.checked - checks.removed;
+  const summary = checks.removed
+    ? `Checked against the code: ${kept} of ${checks.checked} claims confirmed, ${checks.removed} removed`
+    : `Checked against the code: all ${checks.checked} claims confirmed`;
+  return (
+    <details className="text-xs text-faint">
+      <summary className="cursor-pointer select-none hover:text-muted">{summary}{checks.adjusted ? `, ${checks.adjusted} marked as inferred` : ""}</summary>
+      <div className="mt-2 space-y-1 text-muted">
+        <p>Files, routes, tables and technologies were matched against what Blueprint read from the repository. Quoted evidence lines were found in the files. Anything that couldn&apos;t be matched was removed instead of shown.</p>
+        {checks.notes.length > 0 && <ul className="list-disc space-y-0.5 pl-4">{checks.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>}
+      </div>
+    </details>
   );
 }

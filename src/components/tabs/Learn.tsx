@@ -9,7 +9,7 @@ import { Markdown } from "../Markdown";
 import { useSettings } from "../Settings";
 import { Badge, FileLink, Panel, RepoContext } from "../ui";
 
-type Msg = { role: "user" | "assistant"; content: string; sources?: string[]; confidence?: string };
+type Msg = { role: "user" | "assistant"; content: string; sources?: string[]; read?: string[]; confidence?: string; unverifiedCode?: number };
 type Mode = "ask" | "rederive" | "interview";
 const START = "start";
 const chats = new Map<string, Msg[]>();
@@ -39,10 +39,10 @@ function Chat({ mode, placeholder, suggestions, startLabel }: { mode: Mode; plac
     setBusy(true);
     setError(null);
     try {
-      const r = await api<{ reply: string; sources: string[]; confidence: string }>("/api/chat", {
+      const r = await api<{ reply: string; sources: string[]; read?: string[]; confidence: string; unverifiedCode?: number }>("/api/chat", {
         owner, repo, mode, allowPrivateAi: isPrivate && aiAllowed, messages: next.map(({ role, content }) => ({ role, content })),
       }, settings);
-      setMsgs([...next, { role: "assistant", content: r.reply || "(no answer)", sources: r.sources, confidence: r.confidence }]);
+      setMsgs([...next, { role: "assistant", content: r.reply || "(no answer)", sources: r.sources, read: r.read, confidence: r.confidence, unverifiedCode: r.unverifiedCode }]);
     } catch (e) {
       setMsgs(msgs);
       setInput(content === START ? "" : content);
@@ -75,13 +75,20 @@ function Chat({ mode, placeholder, suggestions, startLabel }: { mode: Mode; plac
             ) : (
               <div className="max-w-full">
                 <Markdown text={m.content} className="text-sm" />
-                {(m.sources?.length || m.confidence === "not_found") ? (
+                {(m.sources?.length || m.confidence === "not_found" || m.unverifiedCode) ? (
                   <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
                     {m.confidence === "not_found" && <Badge tone="medium">not found in the code shown</Badge>}
                     {m.confidence === "partial" && <Badge tone="plain">partly answered</Badge>}
+                    {!!m.unverifiedCode && <Badge tone="medium">{m.unverifiedCode === 1 ? "1 code sample isn't copied from this repo" : `${m.unverifiedCode} code samples aren't copied from this repo`}</Badge>}
                     {m.sources?.map((s) => <FileLink key={s} path={s} />)}
                   </div>
                 ) : null}
+                {m.read && m.read.length > 0 && (
+                  <details className="mt-1 text-xs text-faint">
+                    <summary className="cursor-pointer select-none hover:text-muted">Files the AI read for this answer ({m.read.length})</summary>
+                    <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1">{m.read.map((s) => <FileLink key={s} path={s} className="text-[0.7rem]" />)}</p>
+                  </details>
+                )}
               </div>
             )}
           </div>

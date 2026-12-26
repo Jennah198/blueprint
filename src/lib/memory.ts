@@ -1,4 +1,5 @@
 "use client";
+import type { Checks } from "./llm/verify";
 
 /**
  * What Blueprint remembers in this browser (localStorage), so explanations and conversations survive a
@@ -27,8 +28,8 @@ export type LibraryItem = {
   visits: number;
 };
 
-export type SavedExplanation<T = unknown> = { sha: string; data: T; by: string; at: string };
-export type SavedChat = { role: "user" | "assistant"; content: string; sources?: string[]; confidence?: string }[];
+export type SavedExplanation<T = unknown> = { sha: string; data: T; by: string; at: string; checks?: Checks };
+export type SavedChat = { role: "user" | "assistant"; content: string; sources?: string[]; read?: string[]; confidence?: string; unverifiedCode?: number }[];
 
 const id = (fullName: string) => fullName.toLowerCase();
 const xKey = (fullName: string, section: string) => `${PREFIX}x:${id(fullName)}:${section}`;

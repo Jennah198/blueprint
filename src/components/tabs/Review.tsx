@@ -5,7 +5,7 @@ import { Check } from "lucide-react";
 import type { Facts } from "@/lib/analyze";
 import { AiBlock } from "../AiBlock";
 import { Markdown } from "../Markdown";
-import { Badge, Empty, FileLink, Panel, SourceTag } from "../ui";
+import { Badge, Empty, Evidence, FileLink, Panel, SourceTag } from "../ui";
 
 const sevTone = (s: string) => (s === "high" ? "high" : s === "medium" ? "medium" : s === "low" ? "low" : "info");
 
@@ -78,8 +78,9 @@ export function SecurityTab({ facts }: { facts: Facts }) {
                   {d.risks.map((r, i) => (
                     <li key={i} className="py-3 first:pt-0 last:pb-0">
                       <p className="flex flex-wrap items-center gap-2 text-sm"><Badge tone={sevTone(r.severity)}>{r.severity || "?"}</Badge><strong>{r.title}</strong></p>
-                      {r.where && <p className="mt-1 font-mono text-[0.75rem] text-faint">{r.where}</p>}
+                      {r.where && <p className="mt-1"><FileLink path={r.where} className="text-[0.75rem]" /></p>}
                       <p className="mt-1 text-sm text-muted">{r.why}</p>
+                      {r.evidence && <Evidence quote={r.evidence} />}
                       {r.fix && <p className="mt-1 text-sm"><span className="text-mint">Fix:</span> {r.fix}</p>}
                     </li>
                   ))}
@@ -119,14 +120,14 @@ export function DecisionsTab({ facts }: { facts: Facts }) {
               <li key={i} className="rounded-xl border border-line bg-paper/80 p-5">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <h3 className="font-medium"><span className="mr-2 font-mono text-xs text-faint">ADR {String(i + 1).padStart(2, "0")}</span>{x.decision}</h3>
-                  {x.confidence && <Badge tone={x.confidence === "stated" ? "good" : "plain"}>{x.confidence}</Badge>}
+                  {x.confidence && <Badge tone={x.confidence === "stated" ? "good" : "plain"}>{x.confidence === "stated" ? "stated in the docs" : "inferred"}</Badge>}
                 </div>
                 <dl className="mt-3 grid gap-3 text-sm md:grid-cols-2">
                   <div><dt className="text-faint">Why</dt><dd className="mt-1">{x.why}</dd></div>
                   {x.tradeoff && <div><dt className="text-faint">What it costs</dt><dd className="mt-1">{x.tradeoff}</dd></div>}
                   {x.alternatives.length > 0 && <div><dt className="text-faint">Alternatives</dt><dd className="mt-1">{x.alternatives.join(" · ")}</dd></div>}
-                  {x.evidence && <div><dt className="text-faint">Evidence</dt><dd className="mt-1 break-words text-muted">{x.evidence}</dd></div>}
                 </dl>
+                {x.evidence ? <Evidence quote={x.evidence} file={x.file} /> : <p className="mt-3 text-xs text-faint">No line in the code states this directly: it&apos;s the AI&apos;s reasoning from the overall setup</p>}
               </li>
             ))}
           </ol>

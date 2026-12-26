@@ -89,3 +89,14 @@ export function TitleBlock({ rows, className = "" }: { rows: [string, React.Reac
 export function StepNo({ n }: { n: number }) {
   return <span className="mt-0.5 w-6 shrink-0 font-mono text-xs tabular-nums text-faint">{String(n).padStart(2, "0")}</span>;
 }
+
+/** An exact line from the repository that backs up an AI claim (checked on the server before it's shown). */
+export function Evidence({ quote, file }: { quote: string; file?: string }) {
+  if (!quote) return null;
+  return (
+    <figure className="mt-2 border-l border-line-strong pl-3">
+      <blockquote className="overflow-x-auto whitespace-pre font-mono text-[0.72rem] leading-5 text-faint" title="Copied from the code and checked to exist">{quote}</blockquote>
+      {file && <figcaption className="mt-1 text-[0.7rem] text-faint">in <FileLink path={file} className="text-[0.7rem]" /></figcaption>}
+    </figure>
+  );
+}
