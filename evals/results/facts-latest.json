@@ -1,0 +1,59 @@
+{
+  "summary": {
+    "at": "2026-12-26T11:13:36.105Z",
+    "withAi": false,
+    "cases": 7,
+    "facts": "57/57"
+  },
+  "rows": [
+    {
+      "repo": "fastapi/full-stack-fastapi-template",
+      "sha": "7578e89",
+      "facts": "9/9",
+      "missing": [],
+      "extraEntities": []
+    },
+    {
+      "repo": "miguelgrinberg/microblog",
+      "sha": "a975ef6",
+      "facts": "11/11",
+      "missing": [],
+      "extraEntities": []
+    },
+    {
+      "repo": "gothinkster/node-express-realworld-example-app",
+      "sha": "30b68e1",
+      "facts": "10/10",
+      "missing": [],
+      "extraEntities": []
+    },
+    {
+      "repo": "shadcn-ui/taxonomy",
+      "sha": "298a885",
+      "facts": "11/11",
+      "missing": [],
+      "extraEntities": []
+    },
+    {
+      "repo": "eddycjy/go-gin-example",
+      "sha": "4f5174c",
+      "facts": "7/7",
+      "missing": [],
+      "extraEntities": []
+    },
+    {
+      "repo": "wsvincent/djangox",
+      "sha": "063b54b",
+      "facts": "4/4",
+      "missing": [],
+      "extraEntities": []
+    },
+    {
+      "repo": "hagopj13/node-express-boilerplate",
+      "sha": "179ae84",
+      "facts": "5/5",
+      "missing": [],
+      "extraEntities": []
+    }
+  ]
+}

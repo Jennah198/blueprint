@@ -147,6 +147,13 @@ npm run dev
 
 Open http://localhost:3000. Without `GROQ_API_KEY`, the analysis still works and visitors can use their own keys.
 
+### Test set against real repos
+
+`evals/` holds seven well-known public repos (FastAPI, Flask, Express + Prisma, Express + Mongoose, Next.js, Go + Gin,
+Django) with answers checked by hand. `npm run eval` checks the analyzer against them (57 of 57 known facts today, up
+from 41 before router prefixes, Go groups and the schema fixes); `npm run eval:ai` also scores AI answers. See
+[evals/README.md](evals/README.md).
+
 ### Tests
 
 ```bash

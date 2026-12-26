@@ -1,0 +1,194 @@
+{
+  "about": "Known answers for well-known public repos, each checked by hand against the repo's source (Dec 2026). Facts are checked on every run; AI checks run only with EVAL_AI=1. Repos change over time, so a failure can mean the repo moved on: look before 'fixing' the analyzer.",
+  "cases": [
+    {
+      "repo": "fastapi/full-stack-fastapi-template",
+      "kind": "FastAPI + React, routers mounted under /api/v1",
+      "stack": [
+        "FastAPI",
+        "React",
+        "PostgreSQL"
+      ],
+      "routes": [
+        "POST /api/v1/login/access-token",
+        "GET /api/v1/items/",
+        "DELETE /api/v1/items/{id}",
+        "POST /api/v1/private/users/"
+      ],
+      "entities": [
+        "User",
+        "Item"
+      ],
+      "ai": {
+        "mustNotSay": [
+          "Django",
+          "MongoDB",
+          "Mongoose"
+        ],
+        "ask": "How is the access token checked on later requests?",
+        "askSource": "backend/app/api/deps.py"
+      }
+    },
+    {
+      "repo": "miguelgrinberg/microblog",
+      "kind": "Flask blueprints with url_prefix, SQLAlchemy",
+      "stack": [
+        "Flask",
+        "SQLAlchemy"
+      ],
+      "routes": [
+        "GET,POST /auth/login",
+        "GET /api/users/<int:id>",
+        "POST /api/tokens",
+        "GET /explore"
+      ],
+      "entities": [
+        "User",
+        "Post",
+        "Message",
+        "Notification",
+        "Task"
+      ],
+      "ai": {
+        "mustNotSay": [
+          "FastAPI",
+          "MongoDB",
+          "Prisma"
+        ],
+        "ask": "How does the API authenticate requests?",
+        "askSource": "app/api/auth.py"
+      }
+    },
+    {
+      "repo": "gothinkster/node-express-realworld-example-app",
+      "kind": "Express + Prisma, controllers chained under Router().use('/api', ...)",
+      "stack": [
+        "Express",
+        "Prisma"
+      ],
+      "routes": [
+        "GET /api/articles",
+        "GET /api/articles/feed",
+        "POST /api/users/login",
+        "DELETE /api/articles/:slug/comments/:id"
+      ],
+      "entities": [
+        "Article",
+        "Comment",
+        "Tag",
+        "User"
+      ],
+      "ai": {
+        "mustNotSay": [
+          "MongoDB",
+          "Mongoose",
+          "Django"
+        ],
+        "ask": "How is a new article saved?",
+        "askSource": "src/app/routes/article/article.service.ts"
+      }
+    },
+    {
+      "repo": "shadcn-ui/taxonomy",
+      "kind": "Next.js App Router + Prisma (MySQL) + Stripe",
+      "stack": [
+        "Next.js",
+        "Prisma",
+        "Stripe"
+      ],
+      "routes": [
+        "PAGE /dashboard",
+        "PAGE /login",
+        "PAGE /dashboard/billing"
+      ],
+      "entities": [
+        "Account",
+        "Session",
+        "User",
+        "VerificationToken",
+        "Post"
+      ],
+      "ai": {
+        "mustNotSay": [
+          "MongoDB",
+          "Django",
+          "FastAPI"
+        ],
+        "ask": "How does a user upgrade to a paid plan?",
+        "askSource": "app/api/users/stripe/route.ts"
+      }
+    },
+    {
+      "repo": "eddycjy/go-gin-example",
+      "kind": "Go + Gin with route groups, MySQL schema in a .sql file",
+      "stack": [
+        "Gin"
+      ],
+      "routes": [
+        "POST /auth",
+        "GET /api/v1/tags",
+        "PUT /api/v1/articles/:id"
+      ],
+      "entities": [
+        "blog_article",
+        "blog_auth",
+        "blog_tag"
+      ],
+      "ai": {
+        "mustNotSay": [
+          "Django",
+          "Express",
+          "MongoDB"
+        ],
+        "ask": "How are requests to /api/v1 protected?",
+        "askSource": "middleware/jwt/jwt.go"
+      }
+    },
+    {
+      "repo": "wsvincent/djangox",
+      "kind": "Django starter with a custom user model",
+      "stack": [
+        "Django"
+      ],
+      "routes": [
+        "ANY /admin/",
+        "ANY /about/"
+      ],
+      "entities": [
+        "CustomUser"
+      ],
+      "ai": {
+        "mustNotSay": [
+          "FastAPI",
+          "Express",
+          "Prisma"
+        ],
+        "ask": "Which user model does the project use and why?",
+        "askSource": "accounts/models.py"
+      }
+    },
+    {
+      "repo": "hagopj13/node-express-boilerplate",
+      "kind": "Express + Mongoose; its tests define throwaway models that aren't the app's",
+      "stack": [
+        "Express",
+        "MongoDB",
+        "Mongoose"
+      ],
+      "routes": [],
+      "entities": [
+        "Token",
+        "User"
+      ],
+      "ai": {
+        "mustNotSay": [
+          "Prisma",
+          "Django",
+          "PostgreSQL"
+        ],
+        "ask": "How are passwords stored?",
+        "askSource": "src/models/user.model.js"
+      }
+    }
+  ]
+}
