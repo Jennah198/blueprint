@@ -65,9 +65,7 @@ export default function AboutPage() {
             in your browser settings. Anyone using the same browser profile can see it.
           </p>
           <p className="mt-2">
-            The Explore page lists public repositories recently analysed on Blueprint, so others can find interesting projects. It
-            records only the repository (name, description, stack, stars), never who looked at it, and only repos with a few stars, so
-            the page can&apos;t be used to advertise spam.
+            Blueprint also keeps a list of public repositories recently analysed (name, description, stack, stars, never who looked). Like the counts above, it is visible only to the site owner.
           </p>
         </section>
         <section>

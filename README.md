@@ -28,7 +28,7 @@ There's also a guide at `/learn` on how to read a codebase and the security mind
 
 **Your library** (`/library`) lists every public repo you've opened, and Blueprint remembers the AI explanations and
 conversations for them in your browser (localStorage), so they survive a refresh, closing the tab or signing out. Nothing
-there is sent to the server, and private repos are never stored. **Explore** (`/explore`) shows public repos recently
+there is sent to the server, and private repos are never stored. **Explore** (`/explore`, visible only to `STATS_ADMINS`) lists public repos recently
 analysed on the site: only the repo is recorded, never who looked, and only repos with at least `EXPLORE_MIN_STARS` stars
 (default 5) so it can't be used to advertise spam. Without Upstash Redis the list lives in one server instance's memory, so
 on Vercel it's partial and resets; with Redis it's shared.

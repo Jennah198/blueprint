@@ -4,6 +4,7 @@ import { PrivateRepoButtons } from "@/components/PrivateRepoButtons";
 import { RepoCard } from "@/components/RepoCard";
 import { RepoForm } from "@/components/RepoForm";
 import { listExplored } from "@/lib/server/explore";
+import { viewerIsAdmin } from "@/lib/server/stats";
 
 const EXAMPLES = [
   { repo: "fastapi/full-stack-fastapi-template", note: "FastAPI, React, PostgreSQL" },
@@ -30,7 +31,8 @@ function ago(ts: number) {
 
 export default async function Home({ searchParams }: { searchParams: Promise<{ auth?: string }> }) {
   const { auth } = await searchParams;
-  const explored = await listExplored(6);
+  // What people analyse is activity data, so only the site owner sees it
+  const explored = (await viewerIsAdmin()) ? await listExplored(6) : [];
   return (
     <div className="mx-auto max-w-6xl px-6">
       {(auth === "failed" || auth === "unavailable") && (
@@ -81,7 +83,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
           <div className="flex items-end justify-between gap-4">
             <div>
               <h2 className="text-2xl font-medium tracking-tight">Recently explored</h2>
-              <p className="mt-2 text-muted">Public repositories other people have broken down here</p>
+              <p className="mt-2 text-muted">Public repositories people broke down here. Only you can see this</p>
             </div>
             <Link href="/explore" className="text-sm text-muted underline decoration-line-strong underline-offset-4 transition-colors duration-150 hover:text-chalk">See all</Link>
           </div>

@@ -29,7 +29,7 @@ export default async function StatsPage() {
           <h1 className="text-3xl font-medium tracking-tight">Usage</h1>
           <p className="mt-2 text-muted">Only you can see this page. No names, emails or IP addresses are stored, only counts.</p>
         </div>
-        <p className="font-mono text-xs text-faint">Signed in as @{session.login}</p>
+        <p className="flex items-center gap-4 text-xs text-faint"><a href="/explore" className="text-muted underline decoration-line-strong underline-offset-4 hover:text-chalk">Recently analysed repos</a><span className="font-mono">Signed in as @{session.login}</span></p>
       </div>
 
       {!s.shared && (

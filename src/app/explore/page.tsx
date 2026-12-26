@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { notFound } from "next/navigation";
+import { viewerIsAdmin } from "@/lib/server/stats";
 import { RepoCard } from "@/components/RepoCard";
 import { listExplored } from "@/lib/server/explore";
 
-export const metadata: Metadata = { title: "Explore", description: "Public repositories people have recently broken down on Blueprint." };
+export const metadata: Metadata = { title: "Explore", robots: { index: false, follow: false } };
 
 function ago(ts: number) {
   const m = Math.max(1, Math.round((Date.now() - ts) / 60000));
@@ -11,13 +13,13 @@ function ago(ts: number) {
 }
 
 export default async function ExplorePage() {
+  if (!(await viewerIsAdmin())) notFound(); // activity data: site owner only
   const items = await listExplored(60);
   return (
     <div className="mx-auto max-w-6xl px-6 pb-24 pt-12">
       <h1 className="text-3xl font-medium tracking-tight">Explore</h1>
       <p className="mt-2 max-w-2xl text-muted">
-        Public repositories people have recently broken down on Blueprint. Open any of them to see how it&apos;s built.
-        Only public repos with a few stars appear here, and never who looked at them.
+        Public repositories people recently broke down on Blueprint. Only you can see this page. It lists public repos with a few stars, never who looked at them.
       </p>
       {items.length ? (
         <ul className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

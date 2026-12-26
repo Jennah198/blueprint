@@ -6,6 +6,7 @@ import { AuthButton, AuthProvider } from "@/components/Auth";
 import { SettingsButton, SettingsProvider } from "@/components/Settings";
 import { ThemeButton, ThemeProvider } from "@/components/Theme";
 import { THEME_COLOR, THEME_COOKIE, validTheme } from "@/lib/theme";
+import { viewerIsAdmin } from "@/lib/server/stats";
 import "./globals.css";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
@@ -31,6 +32,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   // CSP nonce set in src/proxy.ts (Next.js adds it to its own scripts automatically).
   await headers();
   const theme = validTheme((await cookies()).get(THEME_COOKIE)?.value);
+  const admin = await viewerIsAdmin();
   return (
     <html lang="en" data-theme={theme} className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
       <body className="flex min-h-full flex-col font-sans">
@@ -44,7 +46,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
                 <Logo /> Blueprint
               </Link>
               <nav className="flex gap-6 text-sm text-muted">
-                <Link href="/explore" className="transition-colors duration-150 hover:text-chalk">Explore</Link>
+                {admin && <Link href="/explore" className="transition-colors duration-150 hover:text-chalk">Explore</Link>}
                 <Link href="/library" className="transition-colors duration-150 hover:text-chalk">Library</Link>
                 <Link href="/learn" className="hidden transition-colors duration-150 hover:text-chalk sm:inline">Reading a codebase</Link>
                 <Link href="/about" className="hidden transition-colors duration-150 hover:text-chalk md:inline">Privacy</Link>

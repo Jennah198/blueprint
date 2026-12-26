@@ -99,3 +99,11 @@ export function isStatsAdmin(login: string | undefined): boolean {
   const admins = (process.env.STATS_ADMINS ?? "Jennah198").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
   return admins.includes(login.toLowerCase());
 }
+
+/** True when the person viewing this page (server components) is a site admin. */
+export async function viewerIsAdmin(): Promise<boolean> {
+  const { cookies } = await import("next/headers");
+  const { SESSION_COOKIE, sessionFromCookie } = await import("./session");
+  const s = sessionFromCookie((await cookies()).get(SESSION_COOKIE)?.value);
+  return Boolean(s && isStatsAdmin(s.login));
+}
