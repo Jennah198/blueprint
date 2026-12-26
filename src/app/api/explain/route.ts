@@ -22,6 +22,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * the same uncached explanation at once, one writes it and the other waits for it, so it's paid for once.
  */
 export async function POST(req: Request) {
+  let where = "explain";
   try {
     checkOrigin(req);
     const body = await readJson<{ owner?: unknown; repo?: unknown; section?: unknown; fresh?: unknown; allowPrivateAi?: unknown }>(req, 2000);
@@ -29,6 +30,7 @@ export async function POST(req: Request) {
     const section = String(body.section ?? "") as SectionId;
     if (!validName(owner, repo)) throw new HttpError("Invalid repository name.", 400);
     if (!SECTION_IDS.includes(section)) throw new HttpError("Unknown section.", 400);
+    where = `explain:${section}`;
     const provider = providerFrom(req);
     const ip = clientIp(req);
     const { facts, files } = await loadRepo(owner, repo, { onFetch: () => limitAnalyze(ip), session: getSession(req) });
@@ -82,6 +84,6 @@ export async function POST(req: Request) {
       await release(lock);
     }
   } catch (e) {
-    return errorResponse(e);
+    return errorResponse(e, where);
   }
 }

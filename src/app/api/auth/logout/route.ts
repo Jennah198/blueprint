@@ -19,6 +19,6 @@ export async function POST(req: Request) {
     res.cookies.delete(SESSION_COOKIE);
     return res;
   } catch (e) {
-    return errorResponse(e);
+    return errorResponse(e, "logout");
   }
 }

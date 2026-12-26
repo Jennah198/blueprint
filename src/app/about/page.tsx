@@ -57,7 +57,8 @@ export default function AboutPage() {
             which public repositories were analysed (public names only; private repositories are counted, never named), how many AI
             answers were written, and how many people signed in. Signed-in people are counted by a keyed hash of their GitHub ID,
             never their name or email. Visitors are counted approximately, once per day, from a keyed hash that can&apos;t be turned
-            back into an IP address and can&apos;t link one day to the next.
+            back into an IP address and can&apos;t link one day to the next. When something fails on the server (the AI provider, a timeout, a crash), a short note of where and why is kept for the
+            owner to fix it: no IP address, no account, no private repository names, and secrets are removed from the message.
           </p>
           <p className="mt-2">Your colour theme is kept in a small cookie so the page loads in the right colours.</p>
           <p className="mt-2">

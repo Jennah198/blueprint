@@ -20,6 +20,6 @@ export async function POST(req: Request) {
     await Promise.all([recordExplored(facts), recordAnalysis(facts.repo, ip), rememberCard(facts)]); // never records who asked
     return Response.json({ facts }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
-    return errorResponse(e);
+    return errorResponse(e, "analyze");
   }
 }

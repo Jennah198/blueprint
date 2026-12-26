@@ -25,6 +25,8 @@ export function contextBudget(p: Provider): number {
 }
 
 export class LlmError extends Error {
+  /** True when the failure happened on the site's own key (the free allowance), so it's Blueprint's problem to fix. */
+  site = false;
   constructor(message: string, public status = 502, public code: "busy" | "auth" | "quota" | "bad_output" | "refused" | "upstream" = "upstream") {
     super(message);
   }
@@ -151,5 +153,10 @@ async function anthropic<T>(p: Provider, system: string, messages: ChatMessage[]
 
 export async function complete<T>(p: Provider, system: string, messages: ChatMessage[], schema: z.ZodType<T>, opts: { maxTokens?: number; fetchImpl?: typeof fetch } = {}): Promise<T> {
   const maxTokens = opts.maxTokens ?? 3000;
-  return p.id === "anthropic" ? anthropic(p, system, messages, schema, maxTokens, opts.fetchImpl) : groq(p, system, messages, schema, maxTokens);
+  try {
+    return await (p.id === "anthropic" ? anthropic(p, system, messages, schema, maxTokens, opts.fetchImpl) : groq(p, system, messages, schema, maxTokens));
+  } catch (e) {
+    if (e instanceof LlmError) e.site = p.id === "free";
+    throw e;
+  }
 }

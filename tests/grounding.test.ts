@@ -203,3 +203,23 @@ test("endpoints seen through a router prefix still match the detected route", ()
   const { data } = verifySection("backend", raw, f, {});
   expect(data.endpoints.map((e) => `${e.method} ${e.path}`)).toEqual(["POST /private/users/", "GET /users/"]);
 });
+
+describe("private error log", async () => {
+  const { clean, worthLogging, recordError, readErrors } = await import("@/lib/server/errors");
+  test("only Blueprint's own failures are kept, without IPs or secrets", async () => {
+    expect(worthLogging(404)).toBe(false);
+    expect(worthLogging(429, "quota")).toBe(false);
+    expect(worthLogging(429, "busy", true)).toBe(true); // the site's key is rate-limited
+    expect(worthLogging(429, "busy", false)).toBe(false); // a visitor's own key is
+    expect(worthLogging(401, "auth", true)).toBe(true); // the site's key stopped working
+    expect(worthLogging(401, "auth", false)).toBe(false);
+    expect(worthLogging(502, "bad_output")).toBe(true);
+    expect(worthLogging(500)).toBe(true);
+    expect(clean("fetch failed for 203.0.113.9 with key gsk_" + "a".repeat(40) + " and ghp_" + "b".repeat(36))).toBe("fetch failed for [ip] with key [secret removed] and [secret removed]");
+    await recordError({ where: "explain:backend", status: 503, code: "busy", message: "provider busy from 10.0.0.1" });
+    const log = await readErrors(5);
+    expect(log.recent[0]).toMatchObject({ where: "explain:backend", code: "busy", message: "provider busy from [ip]" });
+    expect(log.today).toBeGreaterThan(0);
+    expect(log.byKind[0].name).toBe("explain:backend · busy");
+  });
+});

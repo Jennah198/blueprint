@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { SESSION_COOKIE, sessionFromCookie } from "@/lib/server/session";
+import { readErrors } from "@/lib/server/errors";
 import { isStatsAdmin, readStats } from "@/lib/server/stats";
 
 export const metadata: Metadata = { title: "Usage", robots: { index: false, follow: false } };
@@ -12,7 +13,7 @@ const n = (x: number) => x.toLocaleString("en-US");
 export default async function StatsPage() {
   const session = sessionFromCookie((await cookies()).get(SESSION_COOKIE)?.value);
   if (!session || !isStatsAdmin(session.login)) redirect("/"); // others just land on the home page
-  const s = await readStats(30);
+  const [s, errors] = await Promise.all([readStats(30), readErrors(25)]);
   const max = Math.max(1, ...s.days.map((d) => d.analyses));
   const last7 = s.days.slice(-7).reduce((a, d) => a + d.analyses, 0);
   const prev7 = s.days.slice(-14, -7).reduce((a, d) => a + d.analyses, 0);
@@ -128,6 +129,30 @@ export default async function StatsPage() {
           ) : <p className="mt-4 text-sm text-muted">Nothing analysed yet</p>}
         </section>
       </div>
+
+      <section className="mt-6 rounded-xl border border-line bg-paper p-5">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-[15px] font-medium">Problems on the server</h2>
+          <p className="text-xs tabular-nums text-faint">{errors.today ? `${n(errors.today)} today` : "None today"}</p>
+        </div>
+        <p className="mt-1 text-xs text-faint">AI provider failures, timeouts and crashes. Visitor mistakes, like a misspelt repo, aren&apos;t counted</p>
+        {errors.byKind.length > 0 && (
+          <ul className="mt-4 flex flex-wrap gap-2">
+            {errors.byKind.map((k) => <li key={k.name} className="rounded-md border border-line px-2 py-1 font-mono text-[12px] text-muted">{k.name} <span className="text-faint">{n(k.count)}</span></li>)}
+          </ul>
+        )}
+        {errors.recent.length ? (
+          <ol className="mt-4 divide-y divide-line">
+            {errors.recent.map((e, i) => (
+              <li key={i} className="grid gap-1 py-2 text-sm sm:grid-cols-[8.5rem_13rem_1fr] sm:gap-3">
+                <time className="font-mono text-[12px] tabular-nums text-faint" dateTime={e.at}>{e.at.slice(5, 16).replace("T", " ")} UTC</time>
+                <span className="font-mono text-[12px] text-muted">{e.where} · {e.code ?? e.status}</span>
+                <span className="break-words text-muted">{e.message}</span>
+              </li>
+            ))}
+          </ol>
+        ) : <p className="mt-4 text-sm text-muted">Nothing has gone wrong yet</p>}
+      </section>
 
       <p className="mt-6 text-xs leading-5 text-faint">
         People are counted approximately, once per day per connection, from a keyed hash that can&apos;t be turned back into an IP

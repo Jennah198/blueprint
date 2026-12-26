@@ -34,6 +34,6 @@ export async function POST(req: Request) {
       throw e;
     }
   } catch (e) {
-    return errorResponse(e);
+    return errorResponse(e, "chat");
   }
 }
