@@ -10,7 +10,17 @@ export default function AboutPage() {
       <div className="mt-8 space-y-8 text-sm leading-relaxed text-muted">
         <section>
           <h2 className="text-base font-medium text-chalk">Repositories</h2>
-          <p className="mt-2">Blueprint reads <strong className="text-chalk">public</strong> GitHub repositories only, through GitHub&apos;s official API and raw-file host. It refuses private repositories even if its own token could see them. It reads at most about 120 of the most informative files (manifests, schemas, routes, entry points), never runs any of the code, and keeps results in a cache for a short time so repeat visits are fast.</p>
+          <p className="mt-2">Blueprint reads public GitHub repositories through GitHub&apos;s official API and raw-file host. It reads at most about 120 of the most informative files (manifests, schemas, routes, entry points), never runs any of the code, and keeps results of public repos in a shared cache for a short time so repeat visits are fast.</p>
+        </section>
+        <section>
+          <h2 className="text-base font-medium text-chalk">Private repositories</h2>
+          <ul className="mt-2 list-disc space-y-1 pl-5">
+            <li>Only with the owner&apos;s permission: they install the Blueprint GitHub App and pick which repos it may read. The access is read-only (code and basic repo details, nothing else), and they can remove it anytime in their GitHub settings.</li>
+            <li>Only for people allowed to see the repo: you sign in with GitHub, and Blueprint reads the repo with <em>your</em> sign-in. GitHub only lets that sign-in reach repos you can access <em>and</em> the owner has approved. Everyone else gets &ldquo;not found&rdquo;.</li>
+            <li>Nothing is shared or kept: a private repo&apos;s breakdown is never put in the shared cache, never shown to other visitors, and is held in server memory for at most 10 minutes for you alone. It isn&apos;t added to your &ldquo;recent&rdquo; list.</li>
+            <li>AI is off until you turn it on for that repo, because AI explanations send excerpts of the code to the AI provider. Private answers aren&apos;t saved.</li>
+            <li>Your sign-in lives in an encrypted, HttpOnly cookie for at most 8 hours. Signing out revokes it at GitHub, not just in your browser.</li>
+          </ul>
         </section>
         <section>
           <h2 className="text-base font-medium text-chalk">AI explanations</h2>
@@ -34,6 +44,7 @@ export default function AboutPage() {
             <li>Diagrams are generated from analysed data, not written by the AI, and every label is cleaned before drawing.</li>
             <li>The API accepts only same-origin requests, caps request size, and limits how much one visitor and the whole site can use per day.</li>
             <li>Only GitHub hosts are ever fetched, so the server can&apos;t be used to reach other addresses.</li>
+            <li>GitHub sign-in uses a random state value and PKCE, so a sign-in can&apos;t be started or finished by another site.</li>
             <li>Secrets found in a repository are shown masked, never in full.</li>
           </ul>
         </section>

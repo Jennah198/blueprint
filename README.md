@@ -50,7 +50,18 @@ Blueprint takes untrusted input from two directions: visitors and repository con
 **Fetching**
 * Input is parsed into `owner/repo` and validated against GitHub's naming rules. The server only ever calls
   `api.github.com` and `raw.githubusercontent.com`, so there's no SSRF.
-* Repositories GitHub marks private are refused, even if the server's token could read them.
+* With the server's token, repositories GitHub marks private are refused, even if that token could read them.
+
+**Private repositories (with the owner's permission)**
+* The owner installs the Blueprint GitHub App on the repos they choose. Its only permissions are
+  *Contents: read* and *Metadata: read*, and they can uninstall it anytime.
+* Visitors sign in with GitHub (OAuth web flow with `state` + PKCE). Private repos are read only with the visitor's own
+  user token, which GitHub limits to repos that person can access **and** the owner installed the app on. So
+  authorization is enforced by GitHub itself, and Blueprint never uses the app's private key.
+* The session is an AES-256-GCM sealed, `HttpOnly`, `Secure`, `SameSite=Lax` cookie (`__Host-` prefix), at most 8 hours.
+  Signing out revokes the token at GitHub.
+* Private results never touch the shared cache: they're kept in server memory for 10 minutes under the visitor's user
+  id. AI is off for a private repo until the visitor opts in, and private AI answers aren't cached.
 * Caps: 120 files, 1.2 MB total, 100 KB per file. Code is never executed.
 
 **The API**
@@ -77,6 +88,17 @@ Blueprint takes untrusted input from two directions: visitors and repository con
   `frame-ancestors 'none'`), plus `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, HSTS,
   and `poweredByHeader: false`. API responses get `default-src 'none'`.
 * No analytics or third-party scripts.
+
+## Private repos: GitHub App setup
+
+1. GitHub → Settings → Developer settings → GitHub Apps → **New GitHub App**.
+2. Callback URL: `https://YOUR-SITE/api/auth/github/callback` (add `http://localhost:3000/api/auth/github/callback` for
+   local testing). Check *Expire user authorization tokens* and *Request user authorization (OAuth) during
+   installation*. Webhook: inactive.
+3. Permissions: Repository → *Contents: Read-only* (Metadata is read-only automatically). Nothing else.
+4. Installable by: Any account. Create it, then under **Credentials** generate a client secret.
+5. Set `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_SLUG` and `SESSION_SECRET`
+   (`openssl rand -base64 32`). No private key is needed.
 
 ## Run it locally
 

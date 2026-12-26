@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { PrivateRepoButtons } from "@/components/PrivateRepoButtons";
 import { RepoForm } from "@/components/RepoForm";
 
 const EXAMPLES = [
@@ -19,9 +20,15 @@ const FEATURES = [
   { k: "08", t: "Interview prep", d: "A 30-second pitch, likely questions with strong answers, and a mock interviewer who scores you." },
 ];
 
-export default function Home() {
+export default async function Home({ searchParams }: { searchParams: Promise<{ auth?: string }> }) {
+  const { auth } = await searchParams;
   return (
     <div className="mx-auto max-w-6xl px-4">
+      {(auth === "failed" || auth === "unavailable") && (
+        <p role="alert" className="mt-6 rounded-lg border border-amber/40 bg-amber/10 p-3 text-sm text-amber">
+          {auth === "failed" ? "GitHub sign-in didn't complete. Please try again." : "Private repositories aren't set up on this server yet."}
+        </p>
+      )}
       <section className="pb-14 pt-16 sm:pt-24">
         <p className="font-mono text-xs uppercase tracking-[0.2em] text-cyan">For curious builders & interview prep</p>
         <h1 className="mt-4 max-w-3xl text-4xl font-semibold leading-[1.1] tracking-tight sm:text-5xl">
@@ -53,6 +60,20 @@ export default function Home() {
             </li>
           ))}
         </ul>
+      </section>
+
+      <section className="border-t border-line py-14">
+        <div className="grid gap-6 md:grid-cols-[1fr_auto] md:items-center">
+          <div>
+            <h2 className="text-xl font-semibold">Private repos too, with the owner&apos;s permission</h2>
+            <p className="mt-3 max-w-2xl text-sm leading-relaxed text-muted">
+              Sign in with GitHub, then let Blueprint read the specific repos you choose. Access is read-only, you can remove it
+              anytime in your GitHub settings, and a private repo&apos;s breakdown is only shown to people who can open that repo on
+              GitHub. Nothing about it is saved or shared, and AI stays off until you turn it on for that repo.
+            </p>
+          </div>
+          <PrivateRepoButtons />
+        </div>
       </section>
 
       <section className="grid gap-8 border-t border-line py-14 md:grid-cols-2">

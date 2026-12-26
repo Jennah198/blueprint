@@ -14,7 +14,7 @@ const START = "start";
 const chats = new Map<string, Msg[]>();
 
 function Chat({ mode, placeholder, suggestions, startLabel }: { mode: Mode; placeholder: string; suggestions?: string[]; startLabel?: string }) {
-  const { owner, repo } = useContext(RepoContext);
+  const { owner, repo, isPrivate, aiAllowed } = useContext(RepoContext);
   const { settings, open } = useSettings();
   const key = `${owner}/${repo}:${mode}`;
   const [msgs, setMsgs] = useState<Msg[]>(() => chats.get(key) ?? []);
@@ -28,7 +28,7 @@ function Chat({ mode, placeholder, suggestions, startLabel }: { mode: Mode; plac
 
   const send = async (text: string) => {
     const content = text.trim();
-    if (busy || (!content && mode === "ask")) return;
+    if (busy || !aiAllowed || (!content && mode === "ask")) return;
     const next: Msg[] = [...msgs, { role: "user", content: content || START }];
     setMsgs(next);
     setInput("");
@@ -36,7 +36,7 @@ function Chat({ mode, placeholder, suggestions, startLabel }: { mode: Mode; plac
     setError(null);
     try {
       const r = await api<{ reply: string; sources: string[]; confidence: string }>("/api/chat", {
-        owner, repo, mode, messages: next.map(({ role, content }) => ({ role, content })),
+        owner, repo, mode, allowPrivateAi: isPrivate && aiAllowed, messages: next.map(({ role, content }) => ({ role, content })),
       }, settings);
       setMsgs([...next, { role: "assistant", content: r.reply || "(no answer)", sources: r.sources, confidence: r.confidence }]);
     } catch (e) {
@@ -82,6 +82,7 @@ function Chat({ mode, placeholder, suggestions, startLabel }: { mode: Mode; plac
             )}
           </div>
         ))}
+        {!aiAllowed && <p className="text-center text-xs text-amber">AI is off for this private repository. You can turn it on at the top of the page.</p>}
         {busy && <p className="animate-pulse font-mono text-xs text-cyan">Reading the relevant files…</p>}
         <div ref={end} />
       </div>

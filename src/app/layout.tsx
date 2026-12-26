@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { headers } from "next/headers";
 import Link from "next/link";
+import { AuthButton, AuthProvider } from "@/components/Auth";
 import { SettingsButton, SettingsProvider } from "@/components/Settings";
 import "./globals.css";
 
@@ -23,6 +24,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
       <body className="flex min-h-full flex-col font-sans">
+        <AuthProvider>
         <SettingsProvider>
           <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded focus:bg-cyan focus:px-3 focus:py-2 focus:text-ink">Skip to content</a>
           <header className="border-b border-line/70 bg-ink/70 backdrop-blur">
@@ -34,7 +36,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
                 <Link href="/learn" className="hover:text-chalk">How to read a codebase</Link>
                 <Link href="/about" className="hidden hover:text-chalk sm:inline">Privacy & security</Link>
               </nav>
-              <div className="ml-auto"><SettingsButton /></div>
+              <div className="ml-auto flex items-center gap-2"><AuthButton /><SettingsButton /></div>
             </div>
           </header>
           <main id="main" className="flex-1">{children}</main>
@@ -43,6 +45,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
             {" "}<Link href="/about" className="underline hover:text-chalk">How your data is handled</Link>
           </footer>
         </SettingsProvider>
+        </AuthProvider>
       </body>
     </html>
   );

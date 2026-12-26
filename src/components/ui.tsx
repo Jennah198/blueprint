@@ -3,7 +3,8 @@
 import { createContext, useContext } from "react";
 import { githubFile } from "@/lib/client";
 
-export const RepoContext = createContext<{ owner: string; repo: string; sha: string }>({ owner: "", repo: "", sha: "" });
+export type RepoCtx = { owner: string; repo: string; sha: string; isPrivate: boolean; aiAllowed: boolean };
+export const RepoContext = createContext<RepoCtx>({ owner: "", repo: "", sha: "", isPrivate: false, aiAllowed: true });
 
 export function FileLink({ path, className = "" }: { path: string; className?: string }) {
   const { owner, repo, sha } = useContext(RepoContext);

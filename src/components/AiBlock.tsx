@@ -21,7 +21,7 @@ const LOADING_LINES: Record<SectionId, string> = {
 };
 
 export function useExplain<K extends SectionId>(section: K, auto = false) {
-  const { owner, repo } = useContext(RepoContext);
+  const { owner, repo, isPrivate, aiAllowed } = useContext(RepoContext);
   const { settings } = useSettings();
   const key = `${owner}/${repo}:${section}`.toLowerCase();
   const [result, setResult] = useState<Result<K> | null>(() => (memo.get(key) as Result<K> | undefined) ?? null);
@@ -32,7 +32,7 @@ export function useExplain<K extends SectionId>(section: K, auto = false) {
     setLoading(true);
     setError(null);
     try {
-      const r = await api<Result<K>>("/api/explain", { owner, repo, section, fresh }, settings);
+      const r = await api<Result<K>>("/api/explain", { owner, repo, section, fresh, allowPrivateAi: isPrivate && aiAllowed }, settings);
       memo.set(key, r as Result<SectionId>);
       setResult(r);
     } catch (e) {
@@ -40,12 +40,12 @@ export function useExplain<K extends SectionId>(section: K, auto = false) {
     } finally {
       setLoading(false);
     }
-  }, [owner, repo, section, settings, key]);
+  }, [owner, repo, section, settings, key, isPrivate, aiAllowed]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (auto && !memo.has(key)) void run();
-  }, [auto, key, run]);
+    if (auto && aiAllowed && !memo.has(key)) void run();
+  }, [auto, aiAllowed, key, run]);
 
   return { result, loading, error, run };
 }
@@ -55,6 +55,7 @@ export function AiBlock<K extends SectionId>({ section, auto = false, intro, chi
 }) {
   const { result, loading, error, run } = useExplain(section, auto);
   const { settings, open } = useSettings();
+  const { aiAllowed } = useContext(RepoContext);
 
   if (result) {
     return (
@@ -79,11 +80,12 @@ export function AiBlock<K extends SectionId>({ section, auto = false, intro, chi
           <SourceTag kind="ai" />
           <p className="mt-1 text-sm text-muted">{intro}</p>
         </div>
-        <button onClick={() => run()} disabled={loading}
+        <button onClick={() => run()} disabled={loading || !aiAllowed} title={aiAllowed ? undefined : "Turn on AI for this private repository at the top of the page"}
           className="rounded-md bg-cyan px-4 py-2 text-sm font-medium text-ink hover:bg-cyan/90 disabled:opacity-60">
           {loading ? "Working…" : "Explain with AI"}
         </button>
       </div>
+      {!aiAllowed && <p className="mt-3 text-xs text-amber">AI is off for this private repository. You can turn it on at the top of the page.</p>}
       {loading && <p className="mt-3 animate-pulse font-mono text-xs text-cyan" aria-live="polite">{LOADING_LINES[section]} (can take up to a minute)</p>}
       {error && (
         <div role="alert" className="mt-3 rounded-md border border-amber/40 bg-amber/10 p-3 text-sm text-amber">
