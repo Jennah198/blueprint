@@ -133,6 +133,8 @@ export function fileScore(path: string): number {
   if (/(^|\/)(services?|lib|utils?|core|store|stores|hooks|context)(\/|\.)/.test(p)) s += 20;
   if (/(^|\/)(components?|screens?|widgets?)\//.test(p)) s += 15;
   if (/(^|\/)(tests?|__tests__|spec)\/|\.(test|spec)\./.test(p)) s -= 15;
+  // generated code (API clients, protobuf output) is long and says little about how the project was designed
+  if (/\.gen\.|\.generated\.|_pb2\.py$|\.pb\.go$|(^|\/)(generated|__generated__|gen)\/|(^|\/)client\/(core|sdk)\//.test(p)) s -= 45;
   if (/\.(md|txt|rst)$/.test(name) && !/^readme/.test(name)) s -= 10;
   if (/\.(json|ya?ml|toml)$/.test(name) && s < 20) s -= 5;
   if (/\.(ipynb|csv|tsv|xml|log|map)$/.test(name)) s -= 40;

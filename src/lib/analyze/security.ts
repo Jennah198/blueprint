@@ -11,7 +11,7 @@ export type Finding = { severity: Severity; title: string; detail: string; file?
 export type Good = { title: string; detail: string; file?: string };
 export type EnvVar = { name: string; files: string[]; secret: boolean };
 
-const SECRET_PATTERNS: { name: string; re: RegExp }[] = [
+export const SECRET_PATTERNS: { name: string; re: RegExp }[] = [
   { name: "AWS access key", re: /\b(AKIA|ASIA)[0-9A-Z]{16}\b/ },
   { name: "GitHub token", re: /\b(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36}\b|\bgithub_pat_[A-Za-z0-9_]{60,}\b/ },
   { name: "Anthropic API key", re: /\bsk-ant-[A-Za-z0-9_-]{30,}\b/ },
