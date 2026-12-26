@@ -15,7 +15,7 @@ function nextPathFromFile(file: string, base: "app" | "pages"): string {
 }
 
 export function findRoutes(tree: string[], files: Record<string, string>): Route[] {
-  const py = pythonMounts(files);
+  const py = pythonMounts(files, tree);
   const js = jsMounts(files);
   const out: Route[] = [];
   const seen = new Set<string>();
@@ -111,13 +111,14 @@ function pyValue(expr: string | undefined, consts: Map<string, string>): string 
   return consts.get(name) ?? null;
 }
 
-function pyModuleFile(base: string, files: Record<string, string>): string | undefined {
+/** Module files are looked up in the whole tree: a small __init__.py may not have been downloaded. */
+function pyModuleFile(base: string, all: string[]): string | undefined {
   const want = [`${base}.py`, `${base}/__init__.py`];
-  return Object.keys(files).find((p) => want.some((w) => p === w || p.endsWith("/" + w)));
+  return all.find((p) => want.some((w) => p === w || p.endsWith("/" + w)));
 }
 
 /** What a name used in a Python file refers to: a router variable in some file, or a module. */
-function pyResolve(file: string, name: string, files: Record<string, string>): { file: string; var?: string } | null {
+function pyResolve(file: string, name: string, files: Record<string, string>, all: string[]): { file: string; var?: string } | null {
   const text = files[file] ?? "";
   if (new RegExp(`^\\s*${name}\\s*=`, "m").test(text)) return { file, var: name };
   const dir = file.split("/").slice(0, -1);
@@ -127,16 +128,17 @@ function pyResolve(file: string, name: string, files: Record<string, string>): {
     if (!hit) continue;
     const mod = m[2].replace(/\./g, "/");
     const base = m[1] ? [...dir.slice(0, dir.length - (m[1].length - 1)), mod].filter(Boolean).join("/") : mod;
-    const asModule = pyModuleFile(base ? `${base}/${hit[0]}` : hit[0], files);
+    const asModule = pyModuleFile(base ? `${base}/${hit[0]}` : hit[0], all);
     if (asModule) return { file: asModule };
-    const inModule = pyModuleFile(base, files);
+    const inModule = pyModuleFile(base, all);
     if (inModule) return { file: inModule, var: hit[0] };
   }
   return null;
 }
 
 /** Returns a lookup: (file, router variable) -> full prefix. */
-export function pythonMounts(files: Record<string, string>): (file: string, v: string) => string | null {
+export function pythonMounts(files: Record<string, string>, tree: string[] = []): (file: string, v: string) => string | null {
+  const all = [...new Set([...Object.keys(files), ...tree.filter((p) => p.endsWith(".py"))])];
   const consts = new Map<string, string>();
   const own = new Map<string, string>(); // file#var -> prefix given when the router was created
   const parent = new Map<string, { at: string; prefix: string }>(); // child file#var -> where it's mounted
@@ -153,7 +155,7 @@ export function pythonMounts(files: Record<string, string>): (file: string, v: s
       const [, host, how, child, args = ""] = m;
       const prefix = pyValue(kw(args, how === "register_blueprint" ? "url_prefix" : "prefix"), consts) ?? "";
       const [head, tail] = child.includes(".") ? [child.split(".")[0], child.split(".").slice(1).join(".")] : [child, undefined];
-      const target = pyResolve(file, head, files);
+      const target = pyResolve(file, head, files, all);
       if (!target) continue;
       const key = `${target.file}#${tail ?? target.var ?? head}`;
       if (!parent.has(key)) parent.set(key, { at: `${file}#${host}`, prefix });
@@ -173,7 +175,7 @@ export function pythonMounts(files: Record<string, string>): (file: string, v: s
     let key = `${file}#${v}`;
     if (!known(key)) {
       // the router is created elsewhere and imported here: `from app.api import bp`, then `@bp.route(...)`
-      const t = pyResolve(file, v, files);
+      const t = pyResolve(file, v, files, all);
       if (t?.var) key = `${t.file}#${t.var}`;
     }
     return known(key) ? full(key) || null : null;

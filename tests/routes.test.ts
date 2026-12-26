@@ -31,6 +31,14 @@ describe("router prefixes", () => {
     };
     expect(paths(files)).toEqual(["GET /api/users/<int:id>"]);
   });
+  test("a blueprint whose __init__.py wasn't downloaded is still followed through the tree", () => {
+    const files = {
+      "app/__init__.py": "def create_app():\n    from app.auth import bp as auth_bp\n    app.register_blueprint(auth_bp, url_prefix='/auth')\n",
+      "app/auth/routes.py": "from app.auth import bp\n@bp.route('/login', methods=['GET', 'POST'])\ndef login(): ...\n",
+    };
+    const r = findRoutes([...Object.keys(files), "app/auth/__init__.py"], files);
+    expect(r.map((x) => `${x.method} ${x.path}`)).toEqual(["GET,POST /auth/login"]);
+  });
   test("Express: app.use mounts, through require and import", () => {
     const files = {
       "server/index.js": "const users = require('./routes/users');\nimport posts from './routes/posts.js';\napp.use('/api/users', users);\napp.use('/api/posts', posts);\napp.get('/health', h);\n",
