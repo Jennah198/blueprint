@@ -94,3 +94,29 @@ export function localSet(key: string, value: unknown, ttlSeconds: number) {
   if (local.size > 40) local.delete(local.keys().next().value!);
   local.set(key, { value, expires: Date.now() + ttlSeconds * 1000 });
 }
+
+/** Adds an item to the front of a capped list (shared through Redis when configured). */
+export async function pushList(key: string, value: unknown, max: number): Promise<void> {
+  const text = JSON.stringify(value);
+  try {
+    if (sharedStore) { await redis(["LPUSH", key, text]); await redis(["LTRIM", key, 0, max - 1]); return; }
+  } catch { /* fall back to memory */ }
+  const list = lists.get(key) ?? [];
+  list.unshift(text);
+  lists.set(key, list.slice(0, max));
+}
+
+export async function readList<T>(key: string, count: number): Promise<T[]> {
+  let raw: string[] = [];
+  try {
+    if (sharedStore) raw = ((await redis(["LRANGE", key, 0, count - 1])) as string[]) ?? [];
+    else raw = (lists.get(key) ?? []).slice(0, count);
+  } catch {
+    raw = (lists.get(key) ?? []).slice(0, count);
+  }
+  return raw.flatMap((t) => { try { return [JSON.parse(t) as T]; } catch { return []; } });
+}
+
+// On globalThis so pages and API routes (bundled separately by Next.js) share one list in this process.
+const g = globalThis as unknown as { __blueprintLists?: Map<string, string[]> };
+const lists = (g.__blueprintLists ??= new Map<string, string[]>());

@@ -1,5 +1,6 @@
 import { parseRepoInput } from "@/lib/github";
 import { checkOrigin, clientIp, errorResponse, limitAnalyze, readJson } from "@/lib/server/guard";
+import { recordExplored } from "@/lib/server/explore";
 import { loadFacts } from "@/lib/server/repo";
 import { getSession } from "@/lib/server/session";
 
@@ -14,6 +15,7 @@ export async function POST(req: Request) {
     const { owner, repo } = parseRepoInput(typeof body.repo === "string" ? body.repo : "");
     const ip = clientIp(req);
     const facts = await loadFacts(owner, repo, () => limitAnalyze(ip), getSession(req));
+    await recordExplored(facts); // public repos only; never records who asked
     return Response.json({ facts }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     return errorResponse(e);
