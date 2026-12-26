@@ -46,6 +46,16 @@ describe("session cookies", () => {
     expect(safeNext("/r/a/b#data")).toBe("/r/a/b#data");
     for (const bad of ["//evil.com", "/\\evil.com", "https://evil.com", "javascript:alert(1)", "", null, "/x\n", "/" + "a".repeat(400)]) expect(safeNext(bad)).toBe("/");
   });
+  test("the app slug can be given as a name or as the full public link", async () => {
+    const { installUrl } = await session();
+    for (const v of ["blueprint-code-explainer", "https://github.com/apps/blueprint-code-explainer", " https://github.com/apps/blueprint-code-explainer/ "]) {
+      process.env.GITHUB_APP_SLUG = v;
+      expect(installUrl()).toBe("https://github.com/apps/blueprint-code-explainer/installations/new");
+    }
+    process.env.GITHUB_APP_SLUG = "../../evil?x=";
+    expect(installUrl()).toBe("https://github.com/apps//installations/new");
+    process.env.GITHUB_APP_SLUG = "blueprint-code-explainer";
+  });
   test("PKCE challenge is the S256 hash of the verifier", async () => {
     const { pkceChallenge } = await session();
     expect(pkceChallenge("abc")).toBe(createHash("sha256").update("abc").digest("base64url"));

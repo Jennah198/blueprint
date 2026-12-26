@@ -19,7 +19,7 @@ export const OAUTH_COOKIE = prod ? "__Host-bp_oauth" : "bp_oauth";
 export const NEXT_COOKIE = prod ? "__Host-bp_next" : "bp_next";
 
 export function authConfigured(): boolean {
-  return Boolean(process.env.GITHUB_APP_CLIENT_ID && process.env.GITHUB_APP_CLIENT_SECRET && process.env.GITHUB_APP_SLUG
+  return Boolean(process.env.GITHUB_APP_CLIENT_ID && process.env.GITHUB_APP_CLIENT_SECRET && appSlug()
     && (process.env.SESSION_SECRET?.length ?? 0) >= 32);
 }
 
@@ -96,6 +96,13 @@ export function callbackUrl(req: Request): string {
   return `${proto}://${host}/api/auth/github/callback`;
 }
 
+/** The app's short name. Accepts either "my-app" or the full "https://github.com/apps/my-app" link. */
+export function appSlug(): string {
+  const raw = (process.env.GITHUB_APP_SLUG ?? "").trim().replace(/\/+$/, "");
+  const slug = raw.split("/").pop() ?? "";
+  return /^[a-z0-9][a-z0-9-]{0,99}$/i.test(slug) ? slug : "";
+}
+
 export function installUrl(): string {
-  return `https://github.com/apps/${encodeURIComponent(process.env.GITHUB_APP_SLUG ?? "")}/installations/new`;
+  return `https://github.com/apps/${appSlug()}/installations/new`;
 }
