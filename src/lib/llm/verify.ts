@@ -65,9 +65,22 @@ export function verifySection<K extends SectionId>(section: K, input: SectionDat
     }
     case "backend": {
       const b = d as unknown as SectionData<"backend">;
-      const routes = new Map(facts.routes.filter((r) => r.kind === "api").map((r) => [routeKey(r.method, r.path), r]));
+      const api = facts.routes.filter((r) => r.kind === "api");
+      const routes = new Map(api.map((r) => [routeKey(r.method, r.path), r]));
+      // Routers are often mounted under a prefix (FastAPI include_router, Express app.use("/api", router)),
+      // so "/private/users/" is the detected "/users/" in private.py seen from outside.
+      const prefixed = (method: string, path: string, file: string) => {
+        const want = routeKey(method, path);
+        return api.find((r) => {
+          const k = routeKey(r.method, r.path);
+          if (k.split(" ")[0] !== want.split(" ")[0]) return false;
+          const rp = k.slice(k.indexOf(" ") + 1), wp = want.slice(want.indexOf(" ") + 1);
+          if (rp === "/") return file === r.file && wp.split("/").filter(Boolean).length === 1;
+          return wp.endsWith(rp) && wp.length > rp.length && (!exists(file) || file === r.file);
+        });
+      };
       b.endpoints = keep(b.endpoints, (e) => {
-        const r = routes.get(routeKey(e.method || "GET", e.path));
+        const r = routes.get(routeKey(e.method || "GET", e.path)) ?? prefixed(e.method || "GET", e.path, e.file);
         if (r) { if (!exists(e.file)) e.file = r.file; return true; }
         const found = quoteFile(e.evidence, e.file);
         if (found) { e.file = found; return true; }

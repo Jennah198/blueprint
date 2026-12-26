@@ -188,3 +188,18 @@ test("file paths inside sentences are corrected or flagged", async () => {
   expect(v.startHere[0].file).toBe("x.ts");
   expect(notes).toHaveLength(2);
 });
+
+test("endpoints seen through a router prefix still match the detected route", () => {
+  const f = facts({ tree: ["app/private.py", "app/users.py"], routes: [
+    { method: "POST", path: "/users/", file: "app/private.py", kind: "api" },
+    { method: "GET", path: "/", file: "app/users.py", kind: "api" },
+  ] });
+  const raw = SECTIONS.backend.parse({ endpoints: [
+    { method: "POST", path: "/private/users/", purpose: "", file: "app/private.py" },
+    { method: "GET", path: "/users/", purpose: "", file: "app/users.py" },
+    { method: "GET", path: "/admin/stats", purpose: "", file: "app/users.py" },
+    { method: "DELETE", path: "/private/users/", purpose: "", file: "app/private.py" },
+  ] });
+  const { data } = verifySection("backend", raw, f, {});
+  expect(data.endpoints.map((e) => `${e.method} ${e.path}`)).toEqual(["POST /private/users/", "GET /users/"]);
+});
