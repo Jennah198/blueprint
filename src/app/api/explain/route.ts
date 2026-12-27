@@ -2,7 +2,7 @@ import { validName } from "@/lib/github";
 import { explainSection, PROMPT_VERSION } from "@/lib/llm/run";
 import { SECTION_IDS, type SectionId } from "@/lib/llm/sections";
 import type { Checks } from "@/lib/llm/verify";
-import { checkOrigin, clientIp, errorResponse, HttpError, limitAnalyze, providerFrom, readJson, spendAi } from "@/lib/server/guard";
+import { checkOrigin, errorResponse, HttpError, limitAnalyze, providerFrom, readJson, spendAi, visitor } from "@/lib/server/guard";
 import { loadRepo } from "@/lib/server/repo";
 import { getSession } from "@/lib/server/session";
 import { recordAi } from "@/lib/server/stats";
@@ -46,12 +46,12 @@ async function explain(req: Request, at: { where: string }, send: OnStage) {
     if (!SECTION_IDS.includes(section)) throw new HttpError("Unknown section.", 400);
     at.where = `explain:${section}`;
     const provider = providerFrom(req);
-    const ip = clientIp(req);
-    const { facts, files } = await loadRepo(owner, repo, { onFetch: () => limitAnalyze(ip), session: getSession(req) });
+    const who = visitor(req);
+    const { facts, files } = await loadRepo(owner, repo, { onFetch: () => limitAnalyze(who), session: getSession(req) });
     const by = provider.id === "anthropic" ? provider.model : `groq:${provider.model}`;
 
     const write = async (): Promise<Entry> => {
-      const refund = await spendAi(provider, ip);
+      const refund = await spendAi(provider, who);
       try {
         const { data, checks } = await explainSection(section, facts, files, provider, send);
         await recordAi("explain");

@@ -120,14 +120,25 @@ describe("AI allowance", () => {
   const free = { id: "free", model: "m" } as never;
   test("a failed AI call is refunded, and the limit can't be overshot", async () => {
     const ip = "203.0.113." + Math.floor(Math.random() * 200);
+    const who = { id: `ip:${ip}`, signedIn: false };
     const day = new Date().toISOString().slice(0, 10);
-    const refund = await spendAi(free, ip);
+    const refund = await spendAi(free, who);
     expect(Number(await peek(`q:ip:${ip}:${day}`))).toBe(1);
     await refund();
     expect(Number(await peek(`q:ip:${ip}:${day}`))).toBe(0);
-    for (let i = 0; i < LIMITS.freeAiPerDay; i++) await spendAi(free, ip);
-    await expect(spendAi(free, ip)).rejects.toThrow(/free AI/);
+    for (let i = 0; i < LIMITS.freeAiPerDay; i++) await spendAi(free, who);
+    await expect(spendAi(free, who)).rejects.toThrow(/same Wi-Fi/);
+    // a signed-in classmate on the same network still has their own allowance
+    const friend = { id: `u:${Math.floor(Math.random() * 1e9)}`, signedIn: true };
+    await expect(spendAi(free, friend)).resolves.toBeTypeOf("function");
     expect(Number(await peek(`q:ip:${ip}:${day}`))).toBe(LIMITS.freeAiPerDay); // the rejected request didn't count
+  });
+  test("own keys are limited per key, not per network", async () => {
+    const who = { id: "ip:198.51.100.7", signedIn: false };
+    const a = { id: "groq", key: "gsk_" + "a".repeat(30), model: "m" } as never, b = { id: "groq", key: "gsk_" + "b".repeat(30), model: "m" } as never;
+    for (let i = 0; i < LIMITS.ownKeyPerHour; i++) await spendAi(a, who);
+    await expect(spendAi(a, who)).rejects.toThrow(/Too many/);
+    await expect(spendAi(b, who)).resolves.toBeTypeOf("function"); // someone else's key on the same Wi-Fi is fine
   });
   test("only one writer holds an explanation lock", async () => {
     expect(await claim("t:lock", 5)).toBe(true);

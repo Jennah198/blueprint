@@ -2,6 +2,8 @@ import "server-only";
 import { ANTHROPIC_MODELS, GROQ_MODELS, type Provider } from "../llm/providers";
 import { after } from "next/server";
 import { recordError, worthLogging } from "./errors";
+import { createHash } from "node:crypto";
+import { getSession } from "./session";
 import { decr, incr, peek } from "./store";
 
 /**
@@ -23,6 +25,20 @@ export function clientIp(req: Request): string {
   const fwd = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
   return (fwd || req.headers.get("x-real-ip") || "local").slice(0, 64);
 }
+
+/**
+ * Who a limit applies to. A signed-in visitor is counted by their GitHub account, so classmates on one
+ * campus Wi-Fi (one shared IP address) each get their own allowance. Everyone else is counted by IP.
+ */
+export type Visitor = { id: string; signedIn: boolean };
+
+export function visitor(req: Request): Visitor {
+  const s = getSession(req);
+  return s ? { id: `u:${s.uid}`, signedIn: true } : { id: `ip:${clientIp(req)}`, signedIn: false };
+}
+
+/** Visitors' own keys are limited per key (hashed, never stored), not per network. */
+const keyId = (key: string) => createHash("sha256").update(key).digest("base64url").slice(0, 16);
 
 export function checkOrigin(req: Request) {
   const origin = req.headers.get("origin");
@@ -58,14 +74,18 @@ export const LIMITS = {
   ownKeyPerHour: Number(process.env.OWN_KEY_PER_HOUR ?? 120),
 };
 
-export async function limitAnalyze(ip: string) {
-  const n = await incr(`rl:an:${ip}:${hour()}`, 3600);
-  if (n > LIMITS.analyzePerHour) throw new HttpError("You've analysed a lot of repositories this hour. Please wait a bit.", 429);
+const SHARED_NOTE = " Everyone on the same Wi-Fi shares this limit; sign in with GitHub to get your own.";
+
+export async function limitAnalyze(who: Visitor) {
+  const n = await incr(`rl:an:${who.id}:${hour()}`, 3600);
+  if (n > LIMITS.analyzePerHour) {
+    throw new HttpError(`You've analysed a lot of new repositories this hour. Please wait a bit.${who.signedIn ? "" : SHARED_NOTE}`, 429);
+  }
 }
 
 /** Checks (without spending) whether the free allowance has room. */
-export async function freeRoom(ip: string) {
-  const [mine, site] = await Promise.all([peek(`q:ip:${ip}:${day()}`), peek(`q:site:${day()}`)]);
+export async function freeRoom(who: Visitor) {
+  const [mine, site] = await Promise.all([peek(`q:${who.id}:${day()}`), peek(`q:site:${day()}`)]);
   return { mine, site, minePerDay: LIMITS.freeAiPerDay, sitePerDay: LIMITS.freeAiSiteWide };
 }
 
@@ -75,14 +95,14 @@ export async function freeRoom(ip: string) {
  * Counting first and checking after (instead of check-then-count) means two requests arriving
  * together can't both slip past the limit.
  */
-export async function spendAi(p: Provider, ip: string): Promise<() => Promise<void>> {
+export async function spendAi(p: Provider, who: Visitor): Promise<() => Promise<void>> {
   if (p.id !== "free") {
-    const k = `rl:own:${ip}:${hour()}`;
+    const k = `rl:own:${keyId(p.key)}:${hour()}`;
     const n = await incr(k, 3600);
     if (n > LIMITS.ownKeyPerHour) { await decr(k); throw new HttpError("Too many requests this hour. Please slow down.", 429); }
     return () => decr(k);
   }
-  const mineKey = `q:ip:${ip}:${day()}`, siteKey = `q:site:${day()}`;
+  const mineKey = `q:${who.id}:${day()}`, siteKey = `q:site:${day()}`;
   const [mine, site] = await Promise.all([incr(mineKey, 90_000), incr(siteKey, 90_000)]);
   const refund = async () => { await Promise.all([decr(mineKey), decr(siteKey)]); };
   if (site > LIMITS.freeAiSiteWide) {
@@ -91,7 +111,7 @@ export async function spendAi(p: Provider, ip: string): Promise<() => Promise<vo
   }
   if (mine > LIMITS.freeAiPerDay) {
     await refund();
-    throw new HttpError(`You've used today's ${LIMITS.freeAiPerDay} free AI explanations. Add your own key in Settings (a Groq key is free) to keep going.`, 429, "quota");
+    throw new HttpError(`You've used today's ${LIMITS.freeAiPerDay} free AI explanations. Add your own key in Settings (Groq and Gemini keys are free) to keep going.${who.signedIn ? "" : SHARED_NOTE}`, 429, "quota");
   }
   return refund;
 }

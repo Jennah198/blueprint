@@ -1,6 +1,6 @@
 import { rememberCard } from "@/lib/server/card";
 import { parseRepoInput } from "@/lib/github";
-import { checkOrigin, clientIp, errorResponse, limitAnalyze, readJson } from "@/lib/server/guard";
+import { checkOrigin, clientIp, errorResponse, limitAnalyze, readJson, visitor } from "@/lib/server/guard";
 import { recordExplored } from "@/lib/server/explore";
 import { recordAnalysis } from "@/lib/server/stats";
 import { loadFacts } from "@/lib/server/repo";
@@ -16,7 +16,7 @@ export async function POST(req: Request) {
     const body = await readJson<{ repo?: unknown }>(req, 2000);
     const { owner, repo } = parseRepoInput(typeof body.repo === "string" ? body.repo : "");
     const ip = clientIp(req);
-    const facts = await loadFacts(owner, repo, () => limitAnalyze(ip), getSession(req));
+    const facts = await loadFacts(owner, repo, () => limitAnalyze(visitor(req)), getSession(req));
     await Promise.all([recordExplored(facts), recordAnalysis(facts.repo, ip), rememberCard(facts)]); // never records who asked
     return Response.json({ facts }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {

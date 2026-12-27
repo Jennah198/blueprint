@@ -1,7 +1,7 @@
 import { validName } from "@/lib/github";
 import { chat, CHAT_MODES, cleanHistory, type ChatMode } from "@/lib/llm/run";
 import { recordAi } from "@/lib/server/stats";
-import { checkOrigin, clientIp, errorResponse, HttpError, limitAnalyze, providerFrom, readJson, spendAi } from "@/lib/server/guard";
+import { checkOrigin, errorResponse, HttpError, limitAnalyze, providerFrom, readJson, spendAi, visitor } from "@/lib/server/guard";
 import { loadRepo } from "@/lib/server/repo";
 import { progressResponse, wantsProgress, type OnStage } from "@/lib/server/progress";
 import { getSession } from "@/lib/server/session";
@@ -34,10 +34,10 @@ async function answer(req: Request, send: OnStage) {
     throw new HttpError("Ask a question first.", 400);
   }
   const provider = providerFrom(req);
-  const ip = clientIp(req);
-  const { facts, files } = await loadRepo(owner, repo, { onFetch: () => limitAnalyze(ip), session: getSession(req) });
+  const who = visitor(req);
+  const { facts, files } = await loadRepo(owner, repo, { onFetch: () => limitAnalyze(who), session: getSession(req) });
   if (facts.repo.private && body.allowPrivateAi !== true) throw new HttpError("AI is off for this private repository until you turn it on.", 400, "consent");
-  const refund = await spendAi(provider, ip);
+  const refund = await spendAi(provider, who);
   try {
     const out = await chat(mode, history, facts, files, provider, send);
     await recordAi("chat");
