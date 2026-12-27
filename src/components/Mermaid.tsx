@@ -41,7 +41,7 @@ async function draw(id: string, code: string) {
     startOnLoad: false,
     securityLevel: "strict",
     theme: "base",
-    fontFamily: "ui-sans-serif, system-ui, sans-serif",
+    fontFamily: "var(--font-plex-sans), ui-sans-serif, system-ui, sans-serif",
     themeVariables: {
       background: p.deep, primaryColor: p.paper, primaryTextColor: p.chalk, primaryBorderColor: p.faint,
       lineColor: p.cyan, secondaryColor: p.paper, tertiaryColor: p.deep, textColor: p.chalk,

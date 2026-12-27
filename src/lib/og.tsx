@@ -3,7 +3,8 @@ import type { RepoCard } from "./server/card";
 /** Link-preview drawings (1200×630), rendered by next/og. Inline styles only; every box is flex. */
 export const OG_SIZE = { width: 1200, height: 630 };
 
-const C = { ink: "#0b0d14", paper: "#11141c", line: "rgba(238,240,245,0.12)", chalk: "#eef0f5", muted: "#a3a9b8", faint: "#838ba0", cyan: "#62b6ff" };
+// Drafting paper, so a shared link looks like the site
+const C = { ink: "#f3efe6", paper: "#fbf9f4", line: "rgba(48,40,26,0.16)", chalk: "#1d1b17", muted: "#514b42", faint: "#6b6458", cyan: "#1e4f8c" };
 const cut = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s);
 
 function Frame({ children }: { children: React.ReactNode }) {

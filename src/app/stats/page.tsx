@@ -73,7 +73,7 @@ export default async function StatsPage() {
               return (
                 <g key={t}>
                   <line x1={padL} x2={W} y1={y} y2={y} style={{ stroke: "var(--color-line)" }} />
-                  <text x={padL - 8} y={y + 4} textAnchor="end" fontSize="11" fontFamily="var(--font-geist-mono)" style={{ fill: "var(--color-faint)" }}>{t}</text>
+                  <text x={padL - 8} y={y + 4} textAnchor="end" fontSize="11" fontFamily="var(--font-plex-mono)" style={{ fill: "var(--color-faint)" }}>{t}</text>
                 </g>
               );
             })}
@@ -91,7 +91,7 @@ export default async function StatsPage() {
                       style={{ fill: isToday ? "var(--color-cyan)" : "var(--color-faint)" }} />
                   )}
                   {(i === 0 || i === s.days.length - 1 || i === Math.floor(s.days.length / 2)) && (
-                    <text x={isToday ? x + barW : i === 0 ? x : x + barW / 2} y={H - 6} textAnchor={isToday ? "end" : i === 0 ? "start" : "middle"} fontSize="11" fontFamily="var(--font-geist-mono)" style={{ fill: "var(--color-faint)" }}>
+                    <text x={isToday ? x + barW : i === 0 ? x : x + barW / 2} y={H - 6} textAnchor={isToday ? "end" : i === 0 ? "start" : "middle"} fontSize="11" fontFamily="var(--font-plex-mono)" style={{ fill: "var(--color-faint)" }}>
                       {isToday ? "today" : d.day.slice(5)}
                     </text>
                   )}

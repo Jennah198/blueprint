@@ -33,8 +33,9 @@ analysed on the site: only the repo is recorded, never who looked, and only repo
 (default 5) so it can't be used to advertise spam. Without Upstash Redis the list lives in one server instance's memory, so
 on Vercel it's partial and resets; with Redis it's shared.
 
-**Themes:** Ink (dark, default), Paper (light), Cyanotype (the classic white-on-blue blueprint) and System. The choice is a
-cookie, so the server renders the right colours on the first paint with no flash and no inline script.
+**Look:** a drafting table. Themes are Drafting (warm paper with drafting-blue linework and one red-orange markup colour,
+the default), Night shift (warm graphite), Cyanotype (the classic white-on-blue blueprint) and System. Type is IBM Plex
+Sans and IBM Plex Mono. The theme choice is a cookie, so the server renders the right colours on the first paint with no flash and no inline script.
 
 **Usage stats** (`/stats`) show the owner how many analyses have run, unique public repos, signed-in users, approximate
 daily, weekly and monthly visitors, AI answers written, a 30-day chart and the most analysed repos. Only GitHub logins in
@@ -108,7 +109,7 @@ Blueprint takes untrusted input from two directions: visitors and repository con
   Signing out revokes the token at GitHub.
 * Private results never touch the shared cache: they're kept in server memory for 10 minutes under the visitor's user
   id. AI is off for a private repo until the visitor opts in, and private AI answers aren't cached.
-* Caps: 120 files, 1.2 MB total, 100 KB per file. Code is never executed.
+* Caps: 150 files, 1.5 MB total, 100 KB per file (400 KB for a schema.prisma or db/schema.rb). Code is never executed.
 
 **The API**
 * Same-origin only (`Origin` / `Sec-Fetch-Site` checks), request bodies capped, `Cache-Control: no-store`.
@@ -210,7 +211,7 @@ tests/            vitest unit and live tests
 ## Limits
 
 * Pattern-based checks can miss issues and occasionally flag harmless code. A clean result isn't an audit.
-* Very large repositories are sampled (the most informative ~120 files).
+* Very large repositories are sampled: manifests, schemas and route maps first, then the most informative files of each part, with no folder taking more than about a third of the 150 places and tests, examples and CI kept to a dozen. The report says how much of each part was read.
 * AI explanations can still be wrong in ways a checker can't see, such as a fair-sounding but mistaken *reason* for a real
   piece of code. Facts are checked; explanations are labelled as AI and link to their evidence so you can judge them.
 

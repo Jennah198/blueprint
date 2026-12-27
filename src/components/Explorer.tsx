@@ -12,7 +12,7 @@ import { AskTab, InterviewTab } from "./tabs/Learn";
 import { installHref, signInHref, useAuth } from "./Auth";
 import { Check, Link2 } from "lucide-react";
 import { rememberVisit } from "@/lib/memory";
-import { btnPrimary, btnQuiet, btnSecondary, RepoContext, TitleBlock } from "./ui";
+import { btnPrimary, btnQuiet, btnSecondary, RepoContext } from "./ui";
 
 export const TABS = [
   { id: "overview", label: "Overview" },
@@ -113,7 +113,7 @@ export function Explorer({ owner, repo, preview = null }: { owner: string; repo:
   return (
     <RepoContext.Provider value={{ owner: r.owner, repo: r.name, sha: r.sha, isPrivate: r.private, aiAllowed }}>
       <div className="mx-auto max-w-6xl px-6 pb-24 pt-10">
-        <header className="flex flex-wrap items-start justify-between gap-6">
+        <header>
           <div className="min-w-0 max-w-3xl">
             <h1>
               <a href={r.url} target="_blank" rel="noopener noreferrer" className="group block">
@@ -123,24 +123,13 @@ export function Explorer({ owner, repo, preview = null }: { owner: string; repo:
             </h1>
             {r.description && <p className="mt-3 leading-7 text-muted">{r.description}</p>}
           </div>
-          <div className="flex w-full flex-col items-stretch gap-1 sm:w-64">
-          <TitleBlock className="w-full" rows={[
-            ["Stars", <span key="s" className="tabular-nums">{r.stars.toLocaleString("en-US")}</span>],
-            ["Files", <span key="f" className="tabular-nums">{facts.totals.files.toLocaleString("en-US")}</span>],
-            ["License", r.license ?? "none"],
-            ["Rev", r.sha.slice(0, 7)],
-          ]} />
-          {!r.private && <CopyLink />}
+          <div className="mt-6 flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
+            <SheetStrip facts={facts} />
+            {!r.private && <CopyLink />}
           </div>
         </header>
 
-        {(facts.totals.truncated || facts.totals.files > 400) && (
-          <p className="mt-6 rounded-lg border border-line bg-paper px-4 py-3 text-sm text-muted">
-            <span className="text-chalk">A large repository.</span> Blueprint read {facts.totals.readFiles.toLocaleString("en-US")} of its{" "}
-            {facts.totals.files.toLocaleString("en-US")}{facts.totals.truncated ? "+" : ""} files: the ones that say the most about how it&apos;s built
-            (manifests, entry points, routes, models, config). Routes, data models and AI answers cover what was read, so parts of the project may be missing
-          </p>
-        )}
+        {(facts.totals.truncated || facts.totals.files > 400) && <LargeRepo facts={facts} />}
 
         {r.private && (
           <div className="mt-6 rounded-xl border border-amber/25 bg-amber/5 p-4 text-sm">
@@ -225,11 +214,72 @@ function Loading({ owner, repo, preview }: { owner: string; repo: string; previe
   );
 }
 
+function ago(iso: string | null): string {
+  if (!iso) return "unknown";
+  const d = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 86_400_000));
+  return d === 0 ? "today" : d === 1 ? "yesterday" : d < 45 ? `${d} days ago` : d < 540 ? `${Math.round(d / 30)} months ago` : `${Math.round(d / 365)} years ago`;
+}
+
+/**
+ * The signature: the title strip along the bottom of a drawing sheet, one ruled row of what this sheet is.
+ * On a phone it folds into a grid.
+ */
+function SheetStrip({ facts }: { facts: Facts }) {
+  const r = facts.repo, t = facts.totals;
+  const partial = t.readFiles < t.files;
+  const cells: [string, React.ReactNode][] = [
+    ["Stars", r.stars.toLocaleString("en-US")],
+    ["Files", <>{t.files.toLocaleString("en-US")}{t.truncated ? "+" : ""}{partial && <span className="ml-1.5 text-faint">{t.readFiles} read</span>}</>],
+    ["Language", facts.languages[0]?.name ?? "none"],
+    ["License", r.license ?? "none"],
+    ["Revision", <a key="rev" href={`${r.url}/tree/${r.sha}`} target="_blank" rel="noopener noreferrer" className="underline decoration-line-strong underline-offset-4 transition-colors duration-150 hover:decoration-chalk">{r.sha.slice(0, 7)}</a>],
+    ["Last push", <span key="p" title={r.pushedAt ?? ""}>{ago(r.pushedAt)}</span>],
+  ];
+  return (
+    <dl className="grid w-full grid-cols-2 gap-px overflow-hidden rounded-md border border-line-strong bg-line-strong sm:grid-cols-3 lg:flex lg:w-auto">
+      {cells.map(([k, v]) => (
+        <div key={k} className="bg-ink px-3 py-2 lg:min-w-28">
+          <dt className="text-[11px] leading-4 text-faint">{k}</dt>
+          <dd className="mt-0.5 truncate font-mono text-[13px] leading-5 tabular-nums text-chalk">{v}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** For a repo too big to read whole: how many files were read, how they were chosen, and from which parts. */
+function LargeRepo({ facts }: { facts: Facts }) {
+  const t = facts.totals;
+  const areas = (t.areas ?? []).filter((a) => a.files > 5);
+  return (
+    <div className="mt-6 rounded-lg border border-line bg-paper px-4 py-3 text-sm leading-6 text-muted">
+      <p>
+        <span className="text-chalk">A large repository.</span> Blueprint read {t.readFiles.toLocaleString("en-US")} of its{" "}
+        {t.files.toLocaleString("en-US")}{t.truncated ? "+" : ""} files: the manifests, schemas and route maps first, then the most telling
+        files of each part, so no single folder crowds out the rest. Routes, tables and AI answers cover what was read
+      </p>
+      {areas.length > 1 && (
+        <details className="group mt-2">
+          <summary className="cursor-pointer text-[13px] text-chalk underline decoration-line-strong underline-offset-4 marker:text-faint">What was read from each part</summary>
+          <ul className="mt-3 grid gap-x-8 gap-y-1.5 sm:grid-cols-2">
+            {areas.map((a) => (
+              <li key={a.area} className="flex items-baseline gap-3 text-[13px]">
+                <span className="min-w-0 truncate font-mono text-chalk">{a.area}/</span>
+                <span className="ml-auto shrink-0 tabular-nums text-faint">{a.read} of {a.files.toLocaleString("en-US")}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
+}
+
 /** Copies this report's link, keeping the open tab. Hidden for private repos: their link only works for people with access. */
 function CopyLink() {
   const [done, setDone] = useState(false);
   return (
-    <button type="button" className={`${btnQuiet} justify-center self-end`} onClick={async () => {
+    <button type="button" className={`${btnQuiet} justify-center`} onClick={async () => {
       try { await navigator.clipboard.writeText(window.location.href); setDone(true); setTimeout(() => setDone(false), 2000); } catch { /* clipboard blocked: nothing to do */ }
     }}>
       {done ? <Check size={14} strokeWidth={1.5} aria-hidden /> : <Link2 size={14} strokeWidth={1.5} aria-hidden />}
@@ -262,7 +312,7 @@ function TabBar({ tab, go, counts }: { tab: TabId; go: (t: TabId) => void; count
           {TABS.map((t) => (
             <li key={t.id}>
               <button role="tab" aria-selected={tab === t.id} onClick={() => go(t.id)}
-                className={`-mb-px flex h-11 items-center gap-1.5 border-b-2 px-3 text-sm transition-colors duration-150 ${tab === t.id ? "border-chalk text-chalk" : "border-transparent text-muted hover:text-chalk"}`}>
+                className={`-mb-px flex h-11 items-center gap-1.5 border-b-2 px-3 text-sm transition-colors duration-150 ${tab === t.id ? "border-mark text-chalk" : "border-transparent text-muted hover:text-chalk"}`}>
                 {t.label}
                 {!!counts[t.id] && <span className="font-mono text-[11px] tabular-nums text-faint">{counts[t.id]}</span>}
               </button>

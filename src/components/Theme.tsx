@@ -5,21 +5,21 @@ import { Check, Palette } from "lucide-react";
 import { THEME_COOKIE, THEMES, type ThemeId } from "@/lib/theme";
 
 type Ctx = { theme: ThemeId; resolved: Exclude<ThemeId, "system">; setTheme: (t: ThemeId) => void };
-const ThemeContext = createContext<Ctx>({ theme: "ink", resolved: "ink", setTheme: () => {} });
+const ThemeContext = createContext<Ctx>({ theme: "paper", resolved: "paper", setTheme: () => {} });
 export const useTheme = () => useContext(ThemeContext);
 
 function systemTheme(): "ink" | "paper" {
-  return typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: light)").matches ? "paper" : "ink";
+  return typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches ? "ink" : "paper";
 }
 
 /** The server already rendered <html data-theme> from the cookie, so there's no flash and no inline script. */
 export function ThemeProvider({ initial, children }: { initial: ThemeId; children: React.ReactNode }) {
   const [theme, setThemeState] = useState<ThemeId>(initial);
-  const [system, setSystem] = useState<"ink" | "paper">("ink");
+  const [system, setSystem] = useState<"ink" | "paper">("paper");
 
   useEffect(() => {
-    const mq = window.matchMedia("(prefers-color-scheme: light)");
-    const update = () => setSystem(mq.matches ? "paper" : "ink");
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const update = () => setSystem(mq.matches ? "ink" : "paper");
     update();
     mq.addEventListener("change", update);
     return () => mq.removeEventListener("change", update);

@@ -1,53 +1,60 @@
 @import "tailwindcss";
 
 @theme inline {
-  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-geist-mono), ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --font-sans: var(--font-plex-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, "SFMono-Regular", Menlo, monospace;
 }
 
-/* Colours are plain @theme (not inline), so utilities read the CSS variables and themes can swap them.
-   Ink is the default: near-neutral night surfaces, colour only in the drawings. */
+/*
+ * Drafting table. The default is a sheet of warm drafting paper: ink-black text, linework and links in
+ * drafting blue, and one red-orange "markup" colour, used the way a reviewer's red pen is: focus, selection
+ * and the open tab, nothing else. Night shift is the same desk after dark; Cyanotype is the classic print.
+ * Token names are historical: "ink" is the page, "paper" a raised sheet, "chalk" the text, "cyan" the
+ * linework/link colour and "mark" the markup accent.
+ */
 @theme {
-  --color-ink: #0b0d14;
-  --color-ink-deep: #07080d;
-  --color-paper: #11141c;
-  --color-paper-2: #1a1e28;
-  --color-line: rgb(238 240 245 / 0.08);
-  --color-line-strong: rgb(238 240 245 / 0.14);
-  --color-chalk: #eef0f5;
-  --color-muted: #a3a9b8;
-  --color-faint: #838ba0;
-  --color-cyan: #62b6ff;
-  --color-cyan-deep: #2f86d6;
-  --color-amber: #e8a64a;
-  --color-rose: #ec5f6a;
-  --color-mint: #4cc38a;
-  --color-violet: #a99bff;
+  --color-ink: #f3efe6;
+  --color-ink-deep: #faf8f2;
+  --color-paper: #fbf9f4;
+  --color-paper-2: #ece7dc;
+  --color-line: rgb(48 40 26 / 0.12);
+  --color-line-strong: rgb(48 40 26 / 0.22);
+  --color-chalk: #1d1b17;
+  --color-muted: #514b42;
+  --color-faint: #6b6458;
+  --color-cyan: #1e4f8c;
+  --color-cyan-deep: #173f72;
+  --color-mark: #c2410c;
+  --color-amber: #935300;
+  --color-rose: #b4232f;
+  --color-mint: #1c7449;
+  --color-violet: #5a43c2;
 }
 
-html { color-scheme: dark; }
+html { color-scheme: light; }
 
-/* Paper: the same drawing on white stock */
-html[data-theme="paper"] {
-  --color-ink: #f5f6f8;
-  --color-ink-deep: #ffffff;
-  --color-paper: #ffffff;
-  --color-paper-2: #eceef2;
-  --color-line: rgb(17 24 39 / 0.09);
-  --color-line-strong: rgb(17 24 39 / 0.17);
-  --color-chalk: #141a26;
-  --color-muted: #4b5565;
-  --color-faint: #5d6678;
-  --color-cyan: #1c64b0;
-  --color-cyan-deep: #17589b;
-  --color-amber: #9a5a00;
-  --color-rose: #c0303d;
-  --color-mint: #137a4b;
-  --color-violet: #5f4bd0;
-  color-scheme: light;
+/* Night shift: the drafting desk after dark, warm graphite rather than blue-black */
+html[data-theme="ink"] {
+  --color-ink: #141311;
+  --color-ink-deep: #0e0d0b;
+  --color-paper: #1c1a17;
+  --color-paper-2: #27241f;
+  --color-line: rgb(236 230 218 / 0.09);
+  --color-line-strong: rgb(236 230 218 / 0.16);
+  --color-chalk: #ede8de;
+  --color-muted: #b3ab9c;
+  --color-faint: #918a7d;
+  --color-cyan: #86b4ea;
+  --color-cyan-deep: #5d93d6;
+  --color-mark: #f08a4b;
+  --color-amber: #e4a95a;
+  --color-rose: #ee7468;
+  --color-mint: #6fc597;
+  --color-violet: #b5a5f2;
+  color-scheme: dark;
 }
 
-/* Cyanotype: the classic blueprint, white lines on prussian blue */
+/* Cyanotype: the classic blueprint, white lines on prussian blue, a yellow pencil for markup */
 html[data-theme="cyanotype"] {
   --color-ink: #0e2d55;
   --color-ink-deep: #0a2447;
@@ -57,35 +64,37 @@ html[data-theme="cyanotype"] {
   --color-line-strong: rgb(226 236 255 / 0.26);
   --color-chalk: #f3f7ff;
   --color-muted: #c2d3ee;
-  --color-faint: #98b1d8;
+  --color-faint: #9fb6da;
   --color-cyan: #ffffff;
   --color-cyan-deep: #dce8ff;
-  --color-amber: #ffcf70;
-  --color-rose: #ff9b9b;
+  --color-mark: #ffd36e;
+  --color-amber: #ffc56b;
+  --color-rose: #ff9e9e;
   --color-mint: #8be6b8;
   --color-violet: #cfc2ff;
   color-scheme: dark;
 }
 
-/* System: Ink or Paper, following the device setting */
-@media (prefers-color-scheme: light) {
+/* System: Drafting or Night shift, following the device setting */
+@media (prefers-color-scheme: dark) {
   html[data-theme="system"] {
-    --color-ink: #f5f6f8;
-    --color-ink-deep: #ffffff;
-    --color-paper: #ffffff;
-    --color-paper-2: #eceef2;
-    --color-line: rgb(17 24 39 / 0.09);
-    --color-line-strong: rgb(17 24 39 / 0.17);
-    --color-chalk: #141a26;
-    --color-muted: #4b5565;
-    --color-faint: #5d6678;
-    --color-cyan: #1c64b0;
-    --color-cyan-deep: #17589b;
-    --color-amber: #9a5a00;
-    --color-rose: #c0303d;
-    --color-mint: #137a4b;
-    --color-violet: #5f4bd0;
-    color-scheme: light;
+    --color-ink: #141311;
+    --color-ink-deep: #0e0d0b;
+    --color-paper: #1c1a17;
+    --color-paper-2: #27241f;
+    --color-line: rgb(236 230 218 / 0.09);
+    --color-line-strong: rgb(236 230 218 / 0.16);
+    --color-chalk: #ede8de;
+    --color-muted: #b3ab9c;
+    --color-faint: #918a7d;
+    --color-cyan: #86b4ea;
+    --color-cyan-deep: #5d93d6;
+    --color-mark: #f08a4b;
+    --color-amber: #e4a95a;
+    --color-rose: #ee7468;
+    --color-mint: #6fc597;
+    --color-violet: #b5a5f2;
+    color-scheme: dark;
   }
 }
 
@@ -103,13 +112,14 @@ body {
 }
 
 ::selection {
-  background: color-mix(in srgb, var(--color-cyan) 30%, transparent);
+  background: color-mix(in srgb, var(--color-mark) 28%, transparent);
 }
+html { caret-color: var(--color-mark); accent-color: var(--color-mark); }
 
 /* In the base layer, so a component can replace it with its own visible focus style */
 @layer base {
   :focus-visible {
-    outline: 2px solid var(--color-cyan);
+    outline: 2px solid var(--color-mark);
     outline-offset: 2px;
   }
 }

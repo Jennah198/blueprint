@@ -51,7 +51,7 @@ export function HeroSheet() {
                 {label && (
                   <g>
                     <rect x={p.mx - label.length * 3.4 - 6} y={p.my - 9} width={label.length * 6.8 + 12} height="18" rx="4" style={{ fill: "var(--color-ink-deep)" }} />
-                    <text x={p.mx} y={p.my + 4} textAnchor="middle" fontFamily="var(--font-geist-mono)" fontSize="11" style={{ fill: "var(--color-muted)" }}>{label}</text>
+                    <text x={p.mx} y={p.my + 4} textAnchor="middle" fontFamily="var(--font-plex-mono)" fontSize="11" style={{ fill: "var(--color-muted)" }}>{label}</text>
                   </g>
                 )}
               </g>
@@ -60,8 +60,8 @@ export function HeroSheet() {
           {NODES.map((n) => (
             <g key={n.id}>
               <rect x={n.x} y={n.y} width={NODE.w} height={NODE.h} rx="8" strokeWidth="1.5" style={{ fill: "var(--color-paper)", stroke: n.tone }} />
-              <text x={n.x + 14} y={n.y + 22} fontFamily="var(--font-geist-sans)" fontSize="14" fontWeight="500" style={{ fill: "var(--color-chalk)" }}>{n.title}</text>
-              <text x={n.x + 14} y={n.y + 39} fontFamily="var(--font-geist-mono)" fontSize="11" style={{ fill: "var(--color-faint)" }}>{n.sub}</text>
+              <text x={n.x + 14} y={n.y + 22} fontFamily="var(--font-plex-sans)" fontSize="14" fontWeight="500" style={{ fill: "var(--color-chalk)" }}>{n.title}</text>
+              <text x={n.x + 14} y={n.y + 39} fontFamily="var(--font-plex-mono)" fontSize="11" style={{ fill: "var(--color-faint)" }}>{n.sub}</text>
             </g>
           ))}
         </svg>

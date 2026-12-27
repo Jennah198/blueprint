@@ -136,9 +136,9 @@ describe("usage stats", () => {
 describe("theme cookie", () => {
   it("accepts only known themes", async () => {
     const { validTheme } = await import("@/lib/theme");
-    expect(validTheme("paper")).toBe("paper");
+    expect(validTheme("ink")).toBe("ink");
     expect(validTheme("cyanotype")).toBe("cyanotype");
-    expect(validTheme('"><script>')).toBe("ink");
-    expect(validTheme(undefined)).toBe("ink");
+    expect(validTheme('"><script>')).toBe("paper"); // Drafting, the default
+    expect(validTheme(undefined)).toBe("paper");
   });
 });
