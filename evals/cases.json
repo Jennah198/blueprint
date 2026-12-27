@@ -327,6 +327,97 @@
         "ask": "How are passwords stored?",
         "askSource": "src/Conduit/Infrastructure/Security/PasswordHasher.cs"
       }
+    },
+    {
+      "repo": "lujakob/nestjs-realworld-example-app",
+      "kind": "NestJS + TypeORM: routes split between @Controller('articles') and @Get(':slug'), an empty @Controller(), app.setGlobalPrefix('api')",
+      "stack": [
+        "NestJS",
+        "TypeORM",
+        "MySQL"
+      ],
+      "routes": [
+        "POST /api/users/login",
+        "GET /api/articles/feed",
+        "DELETE /api/articles/:slug/comments/:id",
+        "PUT /api/user",
+        "GET /api/tags"
+      ],
+      "entities": [
+        "ArticleEntity",
+        "Comment",
+        "FollowsEntity",
+        "TagEntity",
+        "UserEntity"
+      ],
+      "ai": {
+        "mustNotSay": [
+          "Express",
+          "Django",
+          "Prisma",
+          "Mongoose"
+        ],
+        "ask": "How are passwords stored?",
+        "askSource": "src/user/user.entity.ts"
+      }
+    },
+    {
+      "repo": "jackblatch/OneStopShop",
+      "kind": "Next.js App Router + Drizzle on MySQL: tables in db/schema.ts written as mysqlTable() calls with options and index callbacks",
+      "stack": [
+        "Next.js",
+        "Drizzle ORM",
+        "MySQL"
+      ],
+      "routes": [
+        "POST /api/stripe/webhook",
+        "PAGE /products",
+        "PAGE /checkout/:storeSlug"
+      ],
+      "entities": [
+        "stores",
+        "products",
+        "carts",
+        "payments",
+        "orders",
+        "addresses"
+      ],
+      "ai": {
+        "mustNotSay": [
+          "Django",
+          "Mongoose",
+          "Prisma"
+        ],
+        "ask": "How does the app learn that a Stripe payment went through?",
+        "askSource": "app/api/stripe/webhook/route.ts"
+      }
+    },
+    {
+      "repo": "sequelize/express-example",
+      "kind": "Express + Sequelize: models from sequelize.define() with comments between fields, associations in a separate setup file",
+      "stack": [
+        "Express",
+        "Sequelize",
+        "SQLite"
+      ],
+      "routes": [
+        "GET /"
+      ],
+      "entities": [
+        "instrument",
+        "orchestra",
+        "user"
+      ],
+      "ai": {
+        "mustNotSay": [
+          "Django",
+          "Mongoose",
+          "Prisma",
+          "TypeORM"
+        ],
+        "ask": "How are orchestras and instruments related?",
+        "askSource": "express-main-example/sequelize/extra-setup.js"
+      }
     }
   ]
 }

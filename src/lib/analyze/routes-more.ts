@@ -294,3 +294,37 @@ export function laravelRoutes(file: string, text: string, prefix = /(^|\/)routes
     }
   }
 }
+
+// ---- NestJS -----------------------------------------------------------------------------------------
+
+/** app.setGlobalPrefix('api') in main.ts prefixes every NestJS route. */
+export function nestGlobalPrefix(files: Record<string, string>): string {
+  for (const [file, text] of Object.entries(files)) {
+    if (!/\.(t|j)s$/.test(file) || /\.(spec|test)\./.test(file)) continue;
+    const m = text.match(/\.setGlobalPrefix\(\s*['"`]([^'"`]*)['"`]/);
+    if (m) return m[1];
+  }
+  return "";
+}
+
+/** @Controller('articles') on the class plus @Get(':slug') & co on its methods. */
+export function nestRoutes(file: string, text: string, globalPrefix = ""): Route[] {
+  if (!/@Controller\s*\(/.test(text)) return [];
+  const code = text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/[^\n]*/g, "$1");
+  const out: Route[] = [];
+  const ctrls = [...code.matchAll(/@Controller\s*\(\s*([^)]*)\)/g)];
+  for (let i = 0; i < ctrls.length; i++) {
+    const c = ctrls[i];
+    const end = i + 1 < ctrls.length ? ctrls[i + 1].index! : code.length;
+    const arg = c[1];
+    // @Controller('x'), @Controller(['x']) or @Controller({ path: 'x', version: '1' })
+    const base = arg.match(/path\s*:\s*['"`]([^'"`]*)['"`]/)?.[1] ?? arg.match(/^\s*\[?\s*['"`]([^'"`]*)['"`]/)?.[1] ?? "";
+    const prefix = join(globalPrefix, base);
+    for (const m of code.slice(c.index!, end).matchAll(/@(Get|Post|Put|Patch|Delete|Options|Head|All)\s*\(\s*(?:\[?\s*['"`]([^'"`]*)['"`])?[^)]*\)/g)) {
+      const method = m[1] === "All" ? "ANY" : m[1].toUpperCase();
+      const declared = m[2] ?? "";
+      out.push({ method, path: join(prefix, declared), file, kind: "api", ...(prefix !== "/" ? { declared: join("", declared) } : {}) });
+    }
+  }
+  return out;
+}

@@ -1,5 +1,5 @@
 /** Finds the URLs an app serves, from file names (Next.js) and from route declarations in code. */
-import { aspnetRoutes, deviseModules, laravelRoutes, railsRoutes, springContextPath, springRoutes } from "./routes-more";
+import { aspnetRoutes, deviseModules, laravelRoutes, nestGlobalPrefix, nestRoutes, railsRoutes, springContextPath, springRoutes } from "./routes-more";
 
 /** `path` is the full URL path where it could be worked out; `declared` is the path as written next to the handler. */
 export type Route = { method: string; path: string; file: string; kind: "page" | "api"; declared?: string };
@@ -20,6 +20,7 @@ export function findRoutes(tree: string[], files: Record<string, string>): Route
   const js = jsMounts(files);
   const springPrefix = springContextPath(files);
   const devise = deviseModules(files);
+  const nestPrefix = nestGlobalPrefix(files);
   const out: Route[] = [];
   const seen = new Set<string>();
   const add = (r: Route) => {
@@ -31,6 +32,8 @@ export function findRoutes(tree: string[], files: Record<string, string>): Route
     if (/node_modules\//.test(file)) continue;
     // Next.js App Router: app/**/page.tsx and app/**/route.ts
     let m = file.match(/(^|\/)app\/(?:.*\/)?(page|route)\.(t|j)sx?$/);
+    // intercepting routes, (..)photo/[id]: a modal over another page, showing a URL that's already listed
+    if (m && /\/\((\.{1,3}|\.\.\)\(\.\.)\)[^/]*\//.test(file)) continue;
     if (m && !/(^|\/)(components?|lib)\//.test(file)) {
       const path = nextPathFromFile(file, "app").replace(/\/$/, "") || "/";
       if (m[2] === "page") add({ method: "PAGE", path, file, kind: "page" });
@@ -59,6 +62,8 @@ export function findRoutes(tree: string[], files: Record<string, string>): Route
       for (const x of text.matchAll(/\b(app|router|server|api|route|r|fastify|hono|\w+Router)\.(get|post|put|patch|delete|all)\(\s*["'`](\/[^"'`]*)["'`]/g)) {
         add(withPrefix({ method: x[2].toUpperCase(), path: x[3], file, kind: "api" }, js.get(file)));
       }
+      // NestJS: @Controller('x') + @Get('y')
+      if (!/\.(spec|test)\./.test(file)) for (const r of nestRoutes(file, text, nestPrefix)) add(r);
     } else if (file.endsWith(".py")) {
       // FastAPI / Flask:  @app.get("/x"), @router.post("/y"), @app.route("/z", methods=[...])
       for (const x of text.matchAll(/@(\w+)\.(get|post|put|patch|delete|route|api_route|websocket)\(\s*["']([^"']*)["']([^)]*)\)/g)) {

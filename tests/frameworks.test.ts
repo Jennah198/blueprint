@@ -346,3 +346,121 @@ test("the file picker reads the files these frameworks keep their routes and mod
     expect(fileScore(p), p).toBeGreaterThan(plain + 30);
   }
 });
+
+describe("NestJS", () => {
+  test("@Controller prefix, method decorators, setGlobalPrefix, an empty @Controller() and object form", () => {
+    const files = {
+      "src/main.ts": "async function bootstrap() {\n  const app = await NestFactory.create(AppModule);\n  app.setGlobalPrefix('api');\n}",
+      "src/article/article.controller.ts": `@ApiTags('articles')
+@Controller('articles')
+export class ArticleController {
+  @Get()
+  async findAll(@Query() query): Promise<ArticlesRO> {}
+  @Get('feed')
+  async getFeed() {}
+  @Delete(':slug/comments/:id')
+  async deleteComment(@Param() params) {}
+  // @Get('old') is commented out
+}`,
+      "src/user/user.controller.ts": `@Controller()
+export class UserController {
+  @UsePipes(new ValidationPipe())
+  @Post('users/login')
+  async login(@Body('user') dto: LoginUserDto) {}
+}`,
+      "src/cats/cats.controller.ts": `@Controller({ path: 'cats', version: '1' })\nexport class CatsController { @Get(':id') one() {} }`,
+      "src/tag/tag.controller.spec.ts": `@Controller('tests') class X { @Get() a() {} }`,
+    };
+    expect(paths(files)).toEqual(["DELETE /api/articles/:slug/comments/:id", "GET /api/articles", "GET /api/articles/feed", "GET /api/cats/:id", "POST /api/users/login"]);
+  });
+
+  test("TypeORM: @Entity classes, columns, relations; methods and validators aren't fields", () => {
+    const model = extractDataModel({
+      "src/article/article.entity.ts": `import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, OneToMany, BeforeUpdate } from 'typeorm';
+@Entity('article')
+export class ArticleEntity {
+  @PrimaryGeneratedColumn()
+  id: number;
+  @Column({ unique: true })
+  slug: string;
+  @Column({ type: 'timestamp', default: () => "CURRENT_TIMESTAMP"})
+  created: Date;
+  @Column({ nullable: true })
+  subtitle: string | null;
+  @BeforeUpdate()
+  updateTimestamp() { this.updated = new Date; }
+  @ManyToOne(type => UserEntity, user => user.articles)
+  author: UserEntity;
+  @OneToMany(() => Comment, comment => comment.article, {eager: true})
+  comments: Comment[];
+}`,
+      "src/user/user.entity.ts": `import { Entity, PrimaryGeneratedColumn, Column } from 'typeorm';
+@Entity('user')
+export class UserEntity {
+  @PrimaryGeneratedColumn() id: number;
+  @Column()
+  @IsEmail()
+  email: string;
+}`,
+    });
+    const a = model.entities.find((e) => e.name === "ArticleEntity")!;
+    expect(a.table).toBe("article");
+    expect(a.fields.map((f) => `${f.name}${f.pk ? "*" : ""}${f.unique ? "!" : ""}${f.nullable ? "?" : ""}${f.fk ? ">" + f.fk : ""}`))
+      .toEqual(["id*", "slug!", "created", "subtitle?", "author?>UserEntity"]);
+    expect(model.entities.find((e) => e.name === "UserEntity")!.fields.map((f) => f.name)).toEqual(["id", "email"]);
+    expect(model.relations.map((r) => `${r.from}->${r.to}:${r.cardinality}`)).toContain("ArticleEntity->UserEntity:many-to-one");
+  });
+});
+
+describe("Drizzle and Sequelize", () => {
+  test("Drizzle: pg/mysql/sqlite tables, calls with options, references() to another table", () => {
+    const model = extractDataModel({
+      "db/schema.ts": `import { mysqlTable, serial, varchar, int } from "drizzle-orm/mysql-core";
+export const stores = mysqlTable(
+  "stores",
+  {
+    id: serial("id").primaryKey(),
+    name: varchar("store_name", { length: 40 }).notNull().unique(),
+    slug: varchar("slug", { length: 50 }),
+  },
+  (table) => ({ nameIdx: uniqueIndex("n").on(table.name) })
+);
+export const products = mysqlTable("products", {
+  id: serial("id").primaryKey(),
+  storeId: int("store_id").references(() => stores.id),
+});`,
+    });
+    expect(model.entities.map((e) => `${e.name}:${e.fields.map((f) => `${f.name}${f.pk ? "*" : ""}${f.unique ? "!" : ""}${f.nullable ? "?" : ""}${f.fk ? ">" + f.fk : ""}`).join(",")}`))
+      .toEqual(["stores:id*,name!,slug?", "products:id*,storeId?>stores"]);
+    expect(model.relations).toEqual([{ from: "products", to: "stores", label: "storeId", cardinality: "many-to-one" }]);
+  });
+
+  test("Sequelize: define() with comments between fields, Model.init, and associations in another file", () => {
+    const model = extractDataModel({
+      "sequelize/models/instrument.model.js": `const { DataTypes } = require('sequelize');
+module.exports = (sequelize) => {
+  sequelize.define('instrument', {
+    // The following specification of the 'id' attribute could be omitted
+    // since it is the default.
+    id: { allowNull: false, autoIncrement: true, primaryKey: true, type: DataTypes.INTEGER },
+    type: { allowNull: false, type: DataTypes.STRING },
+    // type: { allowNull: false, type: DataTypes.STRING, validate: { isIn: [['string', 'wind']] } },
+    purchaseDate: { allowNull: false, type: DataTypes.DATE },
+  });
+};`,
+      "models/orchestra.js": `const { Model, DataTypes } = require('sequelize');
+class orchestra extends Model {}
+orchestra.init({ name: { type: DataTypes.STRING, unique: true } }, { sequelize, tableName: 'orchestras' });`,
+      "sequelize/extra-setup.js": "function applyExtraSetup(sequelize) {\n  const { instrument, orchestra } = sequelize.models;\n  orchestra.hasMany(instrument);\n  instrument.belongsTo(orchestra);\n}",
+    });
+    expect(model.entities.map((e) => `${e.name}:${e.fields.map((f) => `${f.name}${f.pk ? "*" : ""}${f.unique ? "!" : ""}`).join(",")}`))
+      .toEqual(["orchestra:id*,name!", "instrument:id*,type,purchaseDate"]);
+    expect(model.entities[0].table).toBe("orchestras");
+    expect(model.relations.map((r) => `${r.from}->${r.to}:${r.cardinality}`).sort()).toEqual(["instrument->orchestra:many-to-one", "orchestra->instrument:one-to-many"]);
+  });
+});
+
+test("Next.js intercepting routes aren't listed as extra pages", () => {
+  const files = { "app/(shop)/products/@modal/(..)quickview/[id]/page.tsx": "export default function P() {}", "app/(shop)/quickview/[id]/page.tsx": "export default function P() {}", "app/feed/(.)photo/[id]/page.tsx": "x" };
+  expect(paths(files)).toEqual(["PAGE /quickview/:id"]);
+});

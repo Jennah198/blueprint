@@ -163,20 +163,27 @@ export function matchBlock(text: string, start: number): string | null {
   return null;
 }
 
-/** Top-level `key: value` pairs of an object literal's text. */
+/** Top-level `key: value` pairs of an object literal's text. Values may hold calls, objects and strings with commas. */
 export function topLevelEntries(obj: string): { key: string; value: string }[] {
   const out: { key: string; value: string }[] = [];
   const body = obj.slice(1, -1);
   let i = 0;
   while (i < body.length && out.length < 80) {
-    const m = /^[\s,]*(?:\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*[\s,]*["']?([A-Za-z_$][\w$]*)["']?\s*:\s*/.exec(body.slice(i));
+    const m = /^(?:[\s,]|\/\/[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*["']?([A-Za-z_$][\w$]*)["']?\s*:\s*/.exec(body.slice(i));
     if (!m) break;
     i += m[0].length;
-    let value: string;
-    if ("{[(".includes(body[i])) value = matchBlock(body, i) ?? "";
-    else value = (/^[^,\n}]*/.exec(body.slice(i)) ?? [""])[0];
-    out.push({ key: m[1], value: value.trim() });
-    i += Math.max(value.length, 1);
+    // the value runs to the next comma that isn't inside brackets or a string
+    let j = i, depth = 0;
+    for (; j < body.length; j++) {
+      const c = body[j];
+      if (c === '"' || c === "'" || c === "`") { for (j++; j < body.length && body[j] !== c; j++) if (body[j] === "\\") j++; continue; }
+      if (c === "/" && body[j + 1] === "/") { while (j < body.length && body[j] !== "\n") j++; if (depth === 0) break; continue; }
+      if ("([{".includes(c)) depth++;
+      else if (")]}".includes(c)) { if (depth === 0) break; depth--; }
+      else if (c === "," && depth === 0) break;
+    }
+    out.push({ key: m[1], value: body.slice(i, j).trim() });
+    i = Math.max(j, i + 1);
   }
   return out;
 }
@@ -284,6 +291,88 @@ function jpa(file: string, text: string, model: DataModel) {
   model.entities.push({ name, fields, source: file, table });
 }
 
+/** TypeORM (NestJS and others): @Entity() classes, @Column fields and relation decorators. */
+function typeorm(file: string, text: string, model: DataModel) {
+  const code = text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/[^\n]*/g, "$1");
+  for (const m of code.matchAll(/@Entity\s*\(\s*(?:['"`](\w+)['"`]|\{[^}]*?name\s*:\s*['"`](\w+)['"`][^}]*\})?[^)]*\)\s*(?:@\w+(?:\([^)]*\))?\s*)*export\s+(?:default\s+)?class\s+(\w+)/g)) {
+    const name = m[3];
+    const body = matchBlock(code, code.indexOf("{", m.index! + m[0].length)) ?? "";
+    const fields: Field[] = [];
+    for (const f of body.matchAll(/((?:@\w+\s*\((?:[^()]|\([^()]*\))*\)\s*)+)(\w+)\s*[!?]?\s*:\s*([\w.<>[\]| ]+?)\s*[;=\n]/g)) {
+      const [, notes, field, rawType] = f;
+      const type = rawType.trim();
+      const rel = notes.match(/@(ManyToOne|OneToOne|OneToMany|ManyToMany)\s*\(\s*(?:\(\s*\w*\s*\)|\w+)\s*=>\s*(\w+)/);
+      if (rel) {
+        const cardinality = rel[1] === "ManyToOne" ? "many-to-one" : rel[1] === "OneToOne" ? "one-to-one" : rel[1] === "OneToMany" ? "one-to-many" : "many-to-many";
+        model.relations.push({ from: name, to: rel[2], label: field, cardinality });
+        if (cardinality === "many-to-one" || (cardinality === "one-to-one" && /@JoinColumn/.test(notes))) fields.push({ name: field, type: rel[2], fk: rel[2], nullable: !/nullable\s*:\s*false/.test(notes) });
+        continue;
+      }
+      if (!/@(Column|PrimaryGeneratedColumn|PrimaryColumn|CreateDateColumn|UpdateDateColumn|DeleteDateColumn|VersionColumn|ObjectIdColumn)\b/.test(notes)) continue;
+      fields.push({ name: field, type, pk: /@Primary(Generated)?Column|@ObjectIdColumn/.test(notes), unique: /unique\s*:\s*true/.test(notes), nullable: /nullable\s*:\s*true/.test(notes) || /\|\s*null/.test(type) });
+    }
+    model.entities.push({ name, fields, source: file, table: m[1] ?? m[2] });
+  }
+}
+
+/** Drizzle: export const users = pgTable("users", { id: serial("id").primaryKey(), ... }). */
+function drizzle(file: string, text: string, model: DataModel) {
+  const vars = new Map<string, string>(); // variable name -> table name, for .references(() => users.id)
+  const found: { v: string; table: string; obj: string }[] = [];
+  for (const m of text.matchAll(/(?:export\s+)?const\s+(\w+)\s*=\s*(?:pg|mysql|sqlite)Table\s*\(\s*['"`](\w+)['"`]\s*,\s*/g)) {
+    const obj = matchBlock(text, m.index! + m[0].length);
+    if (!obj?.startsWith("{")) continue;
+    vars.set(m[1], m[2]);
+    found.push({ v: m[1], table: m[2], obj });
+  }
+  for (const { table, obj } of found) {
+    const fields: Field[] = [];
+    for (const { key, value } of topLevelEntries(obj)) {
+      const type = value.match(/^(\w+)\s*\(/)?.[1] ?? "column";
+      const ref = value.match(/\.references\(\s*\(\s*\)\s*(?::\s*\w+\s*)?=>\s*(\w+)\./)?.[1];
+      const to = ref ? vars.get(ref) ?? ref : undefined;
+      fields.push({ name: key, type, pk: /\.primaryKey\(/.test(value), unique: /\.unique\(/.test(value), nullable: !/\.notNull\(|\.primaryKey\(/.test(value), fk: to });
+      if (to) model.relations.push({ from: table, to, label: key, cardinality: "many-to-one" });
+    }
+    model.entities.push({ name: table, fields, source: file, table });
+  }
+}
+
+/** Sequelize: sequelize.define('User', {...}), User.init({...}), queryInterface.createTable('Users', {...}), and associations. */
+function sequelize(file: string, text: string, model: DataModel) {
+  const add = (name: string, obj: string, table?: string) => {
+    const fields: Field[] = [];
+    for (const { key, value } of topLevelEntries(obj)) {
+      const type = (value.match(/(?:DataTypes|Sequelize|S)\.(\w+)/)?.[1] ?? "unknown").toLowerCase();
+      fields.push({ name: key, type, pk: /primaryKey\s*:\s*true/.test(value), unique: /unique\s*:\s*(true|['"`])/.test(value), nullable: !/allowNull\s*:\s*false|primaryKey\s*:\s*true/.test(value),
+        fk: value.match(/references\s*:\s*\{[^}]*model\s*:\s*['"`]?(\w+)/)?.[1] });
+    }
+    if (!fields.some((f) => f.pk)) fields.unshift({ name: "id", type: "integer", pk: true });
+    for (const f of fields) if (f.fk) model.relations.push({ from: name, to: f.fk, label: f.name, cardinality: "many-to-one" });
+    model.entities.push({ name, fields, source: file, table });
+  };
+  for (const m of text.matchAll(/\.define\(\s*['"`](\w+)['"`]\s*,\s*/g)) {
+    const obj = matchBlock(text, m.index! + m[0].length);
+    if (obj?.startsWith("{")) add(m[1], obj, text.slice(m.index! + m[0].length + obj.length, m.index! + m[0].length + obj.length + 300).match(/tableName\s*:\s*['"`](\w+)/)?.[1]);
+  }
+  for (const m of text.matchAll(/\b(\w+)\.init\(\s*/g)) {
+    if (!new RegExp(`class\\s+${m[1]}\\s+extends\\s+(?:Sequelize\\.)?Model\\b`).test(text)) continue;
+    const obj = matchBlock(text, m.index! + m[0].length);
+    if (obj?.startsWith("{")) add(m[1], obj, text.slice(m.index! + m[0].length + obj.length, m.index! + m[0].length + obj.length + 300).match(/tableName\s*:\s*['"`](\w+)/)?.[1]);
+  }
+  for (const m of text.matchAll(/createTable\(\s*['"`](\w+)['"`]\s*,\s*/g)) {
+    const obj = matchBlock(text, m.index! + m[0].length);
+    if (obj?.startsWith("{")) add(m[1], obj, m[1]);
+  }
+  // associations: User.hasMany(models.Post), Post.belongsTo(User)
+  for (const a of text.matchAll(/\b(\w+)\.(hasMany|belongsTo|hasOne|belongsToMany)\(\s*(?:models\.|db\.)?(\w+)/g)) {
+    const [, from, kind, to] = a;
+    if (from === "models" || from === "db") continue;
+    const cardinality = kind === "hasMany" ? "one-to-many" : kind === "belongsTo" ? "many-to-one" : kind === "hasOne" ? "one-to-one" : "many-to-many";
+    model.relations.push({ from, to, label: kind, cardinality });
+  }
+}
+
 /** Entity Framework: the DbSet<T> properties of a DbContext name the entities; their classes give the fields. */
 function efcore(file: string, text: string, model: DataModel, files: Record<string, string>) {
   const sets = [...text.matchAll(/DbSet<\s*(\w+)\s*>\s+(\w+)/g)];
@@ -337,6 +426,9 @@ export function extractDataModel(files: Record<string, string>): DataModel {
     else if (file.endsWith(".py") && /models\.Model|\(\s*Abstract(Base)?User\s*\)/.test(text)) django(file, text, model);
     else if (file.endsWith(".py") && /(Column\(|mapped_column\(|SQLModel)/.test(text)) sqlalchemy(file, text, model);
     else if (/\.(t|j)s$|\.mjs$|\.cjs$/.test(file) && /(new\s+|mongoose\.)Schema\(/.test(text)) mongoose(file, text, model);
+    else if (/\.ts$/.test(file) && /@Entity\s*\(/.test(text) && /typeorm/.test(text)) typeorm(file, text, model);
+    else if (/\.(t|j)s$|\.mjs$/.test(file) && /\b(pg|mysql|sqlite)Table\s*\(/.test(text)) drizzle(file, text, model);
+    else if (/\.(t|j)s$|\.cjs$|\.mjs$/.test(file) && /\.define\(\s*['"`]\w+['"`]\s*,\s*\{|extends\s+(Sequelize\.)?Model\b|queryInterface\.createTable\(|\.(hasMany|belongsTo|belongsToMany|hasOne)\(/.test(text) && /sequelize/i.test(text)) sequelize(file, text, model);
     else if (file.endsWith(".rb") && /\bcreate_table\b/.test(text)) rails(file, text, model);
     else if (file.endsWith(".php") && /Schema::create\(/.test(text)) laravel(file, text, model);
     else if (/\.(java|kt)$/.test(file) && /@Entity\b/.test(text)) jpa(file, text, model);

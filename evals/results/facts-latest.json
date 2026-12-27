@@ -1,9 +1,9 @@
 {
   "summary": {
-    "at": "2026-12-27T08:00:43.206Z",
+    "at": "2026-12-27T12:29:18.573Z",
     "withAi": false,
-    "cases": 11,
-    "facts": "116/116"
+    "cases": 14,
+    "facts": "148/148"
   },
   "rows": [
     {
@@ -80,6 +80,27 @@
       "repo": "realworld-apps/aspnetcore-realworld-example-app",
       "sha": "dc4c19f",
       "facts": "15/15",
+      "missing": [],
+      "extraEntities": []
+    },
+    {
+      "repo": "lujakob/nestjs-realworld-example-app",
+      "sha": "c1c2cc4",
+      "facts": "13/13",
+      "missing": [],
+      "extraEntities": []
+    },
+    {
+      "repo": "jackblatch/OneStopShop",
+      "sha": "31208da",
+      "facts": "12/12",
+      "missing": [],
+      "extraEntities": []
+    },
+    {
+      "repo": "sequelize/express-example",
+      "sha": "7304dc6",
+      "facts": "7/7",
       "missing": [],
       "extraEntities": []
     }
