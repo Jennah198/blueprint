@@ -12,7 +12,7 @@ const FEATURES = [
   { t: "Building blocks", d: "Every framework, database and service the project uses, each with a line on what it is." },
   { t: "Architecture diagrams", d: "How the parts connect, drawn from the code, plus one request traced through the system." },
   { t: "Backend and frontend", d: "Routes and endpoints, pages and components, and how they're layered." },
-  { t: "Schema", d: "Entity-relationship diagrams read from Prisma, SQL, Django, SQLAlchemy, Mongoose, JPA, Entity Framework, Rails or Laravel." },
+  { t: "Schema", d: "Entity-relationship diagrams read from Prisma, Drizzle, TypeORM, Sequelize, Mongoose, SQL, Django, SQLAlchemy, GORM, JPA, Entity Framework, Rails or Laravel." },
   { t: "Decisions", d: "Why it was built this way: the choices, the alternatives and what each trade-off costs." },
   { t: "Security, taught", d: "Checks for leaked secrets and risky patterns, each with a short lesson on the principle." },
   { t: "Ask and re-derive", d: "Ask anything about the code, or rebuild the design yourself by answering a tutor's questions." },

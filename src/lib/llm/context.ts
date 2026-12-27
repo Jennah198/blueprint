@@ -73,6 +73,7 @@ export function factsDigest(f: Facts, max: number): string {
     const a = f.architecture.nodes.find((n) => n.id === e.from)?.label, b = f.architecture.nodes.find((n) => n.id === e.to)?.label;
     return `${a} -> ${b}${e.label ? ` (${e.label})` : ""}`;
   }).join("; ")}`);
+  if (f.modules?.edges.length) lines.push(`Module map from import statements (folder -> folder it imports from, count): ${f.modules.edges.slice(0, 20).map((e) => `${e.from} -> ${e.to} (${e.imports})`).join("; ")}`);
   if (f.security.findings.length) lines.push(`Automatic security checks: ${f.security.findings.slice(0, 12).map((x) => `[${x.severity}] ${x.title}${x.file ? ` in ${x.file}` : ""}`).join("; ")}`);
   if (f.security.good.length) lines.push(`Good practices detected: ${f.security.good.map((g) => g.title).join("; ")}`);
   for (const m of f.manifests.slice(0, 4)) {

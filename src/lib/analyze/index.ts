@@ -1,6 +1,7 @@
 import type { RepoMeta, Snapshot } from "../github";
 import { fileScore } from "../github";
 import { CATALOG, type Category, normaliseDep } from "./catalog";
+import { moduleMap, type ModuleMap } from "./modules";
 import { parseCompose, parseManifest, type ComposeService, type Manifest } from "./manifests";
 import { findRoutes, type Route } from "./routes";
 import { extractDataModel, type DataModel } from "./schema";
@@ -27,6 +28,8 @@ export type Facts = {
   env: EnvVar[];
   security: { findings: Finding[]; good: Good[] };
   architecture: Graph;
+  /** Which folders import which (missing in facts saved before Dec 27). */
+  modules?: ModuleMap;
   commits: { sha: string; message: string; date: string }[];
   readme: string;
   tree: string[]; // capped list of paths, used for the file browser and to validate AI file references
@@ -211,6 +214,7 @@ export function buildFacts(s: Snapshot): Facts {
     env: findEnvVars(s.files),
     security: securityScan(paths, s.files, deps),
     architecture: buildArchitecture(stack, routes, compose, languages.map((l) => l.name)),
+    modules: moduleMap(s.files, paths),
     commits: s.commits,
     readme: readmePath ? s.files[readmePath].slice(0, 6000) : "",
     tree: paths.slice(0, 4000),

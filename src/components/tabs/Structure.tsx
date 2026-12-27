@@ -145,6 +145,8 @@ export function ArchitectureTab({ facts }: { facts: Facts }) {
         <p className="text-xs text-faint">Drawn from the detected stack: frameworks, databases, external services and Docker Compose services.</p>
       </div>
 
+      <ModuleMapPanel facts={facts} />
+
       {facts.dirs.length > 0 && (
         <Panel kicker="Folder map" title="What each folder is for" right={<SourceTag kind="code" />}>
           <ul className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
@@ -260,5 +262,42 @@ export function FilesTab({ facts }: { facts: Facts }) {
         )}
       </div>
     </div>
+  );
+}
+
+const MODULE_KIND: Record<string, string> = { client: "client", server: "server", data: "storage", worker: "worker", program: "program" };
+
+/** Which folders import which, drawn from the import statements, with two-way imports pointed out. */
+function ModuleMapPanel({ facts }: { facts: Facts }) {
+  const mm = facts.modules;
+  const code = useMemo(() => mm && mm.edges.length ? flowchart(
+    mm.nodes.map((n) => ({ id: n.id, label: `${n.id === "(root)" ? "top-level files" : n.id + "/"} · ${n.files} ${n.files === 1 ? "file" : "files"}`, kind: MODULE_KIND[n.kind] })),
+    mm.edges.map((e) => ({ from: e.from, to: e.to, label: String(e.imports) })),
+    "TD",
+  ) : "", [mm]);
+  if (!mm || !mm.edges.length) return null;
+  const twoWay = mm.edges.filter((e) => e.from < e.to && mm.edges.some((x) => x.from === e.to && x.to === e.from));
+  return (
+    <Panel kicker="Module map" title="Which parts of the code use which" right={<SourceTag kind="code" />}>
+      <Mermaid code={code} title="Module map: which folders import which (from the code)" />
+      <p className="mt-3 text-sm leading-6 text-muted">
+        An arrow means the first folder imports code from the second; the number is how many imports. In a well-layered
+        project the arrows mostly run one way: pages and routes use the business logic, which uses the data layer, never the
+        other way round.
+      </p>
+      {twoWay.length > 0 && (
+        <p className="mt-2 text-sm leading-6 text-muted">
+          <span className="text-chalk">Two-way imports:</span>{" "}
+          {twoWay.slice(0, 4).map((e, i) => (
+            <span key={e.from + e.to}>{i > 0 && ", "}<span className="font-mono text-[0.8rem] text-chalk">{e.from}/</span> and <span className="font-mono text-[0.8rem] text-chalk">{e.to}/</span></span>
+          ))}{" "}
+          import each other. That&apos;s often fine in small projects, but it means neither can be understood or changed alone; it&apos;s where
+          layers start to blur.
+        </p>
+      )}
+      <p className="mt-2 text-xs text-faint">
+        Drawn from {mm.imports} imports between the {facts.totals.readFiles} files that were read{facts.totals.truncated ? "; this repo is larger than what was read, so it has more" : ""}. JavaScript, TypeScript, Python and Go imports are followed; packages from outside the repo aren&apos;t shown.
+      </p>
+    </Panel>
   );
 }

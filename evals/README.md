@@ -1,8 +1,9 @@
 # Test set
 
-Eleven well-known public repositories with answers checked by hand against their source:
-FastAPI, Flask, Express + Prisma, Express + Mongoose, Next.js + Prisma, Go + Gin, Django, and the Spring Boot, Rails,
-Laravel and ASP.NET Core versions of the RealWorld app. They cover the cases that are easy to get wrong: routers mounted
+Nineteen well-known public repositories with answers checked by hand against their source:
+FastAPI, Flask, Express + Prisma, Express + Mongoose, Express + Sequelize, Next.js + Prisma, Next.js + Drizzle, Go + Gin
+(twice), Django, and the NestJS, Spring Boot, Rails, Laravel, ASP.NET Core, React, Angular, Vue and SvelteKit versions of
+the RealWorld app. They cover the cases that are easy to get wrong: routers mounted
 under prefixes, blueprints, chained Express routers, Go route groups, MySQL schema files, custom Django user models,
 test files that define throwaway models, Spring class-level mappings, Rails nested resources and Devise, Laravel route
 groups and resources, and ASP.NET controllers without a base class.
@@ -36,6 +37,7 @@ Without `EVAL_MODEL`, the model the site recommends for that key is used. The se
 |---|---|---|
 | Known facts found | 41 / 57 | 57 / 57 |
 | Known facts found in the Spring, Rails, Laravel and ASP.NET repos (27 Dec) | 11 / 59 (no routes, and tables only from Spring's SQL) | 59 / 59 |
+| All 19 repos, after NestJS, ORMs, frontend routers and Go groups (27 Dec) | | 189 / 189 |
 | Fake tables taken from test files | 3 (Project, Task, Model) | 0 |
 | AI claims removed by the checker (2 repos, backend + security) | | 0 of 50 |
 | Questions that read and cited the right file | 1 of 2 | 2 of 2 |
