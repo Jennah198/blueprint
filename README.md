@@ -168,6 +168,9 @@ LIVE=1 GITHUB_TOKEN=… REPOS=owner/repo npx vitest run tests/smoke.live.test.ts
 LIVE=1 GITHUB_TOKEN=… GROQ_API_KEY=… npx vitest run tests/ai.live.test.ts --disableConsoleIntercept
 ```
 
+Every push and pull request runs types, lint, tests and a build on GitHub Actions (`.github/workflows/ci.yml`, no secrets
+needed). To stop Vercel from promoting a deploy whose checks fail, turn on Deployment Checks in the Vercel project settings.
+
 ## Deploy to Vercel
 
 1. Import the repository in Vercel (framework: Next.js; no build settings needed).
