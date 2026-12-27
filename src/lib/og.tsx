@@ -1,3 +1,4 @@
+import { tileDataUri } from "./brand";
 import type { RepoCard } from "./server/card";
 
 /** Link-preview drawings (1200×630), rendered by next/og. Inline styles only; every box is flex. */
@@ -14,7 +15,8 @@ function Frame({ children }: { children: React.ReactNode }) {
         backgroundImage: `linear-gradient(${C.line} 1px, transparent 1px), linear-gradient(90deg, ${C.line} 1px, transparent 1px)`, backgroundSize: "48px 48px" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", color: C.muted, fontSize: 24 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 12, color: C.chalk }}>
-            <div style={{ width: 28, height: 28, border: `2px solid ${C.cyan}`, borderRadius: 6, display: "flex" }} />
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={tileDataUri(34, 9)} width={34} height={34} alt="" />
             Blueprint
           </div>
           <div style={{ display: "flex", fontSize: 20, color: C.faint }}>made by nezira.work</div>

@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { B_PATH } from "@/lib/brand";
 import { IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
 import { cookies, headers } from "next/headers";
 import Link from "next/link";
@@ -79,11 +80,14 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   );
 }
 
+/** The mark in the theme's colours: the sheet and B in ink, construction lines faint, the joint in markup red. */
 function Logo() {
   return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden className="text-cyan">
-      <rect x="2.5" y="2.5" width="19" height="19" rx="3" stroke="currentColor" strokeWidth="1.5" />
-      <path d="M2.5 9h19M9 9v12.5M14 13.5h4.5M14 17h3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    <svg width="22" height="22" viewBox="0 0 64 64" fill="none" aria-hidden className="text-chalk">
+      <rect x="3" y="3" width="58" height="58" rx="9" stroke="currentColor" strokeWidth="3.5" />
+      <path d="M3 30.5H61M21.5 3V61" stroke="var(--color-line-strong)" strokeWidth="1.5" />
+      <path d={B_PATH} stroke="currentColor" strokeWidth="5.5" strokeLinejoin="round" />
+      <circle cx="41.5" cy="30.5" r="4" fill="var(--color-mark)" stroke="var(--color-ink)" strokeWidth="1.5" />
     </svg>
   );
 }
