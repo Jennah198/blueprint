@@ -54,6 +54,14 @@ export class LlmError extends Error {
 
 export type ChatMessage = { role: "user" | "assistant"; content: string };
 
+/**
+ * How long one AI answer may take, retries and fallbacks included. It stays well under the routes'
+ * 300-second limit so a slow provider ends in a normal error (refund, lock released), never a cut-off.
+ */
+export const AI_DEADLINE_MS = 240_000;
+
+const tooSlow = () => new LlmError("The AI took too long to answer. Please try again.", 504, "busy");
+
 function scrub(text: string, key: string) {
   let out = String(text ?? "").slice(0, 300);
   if (key) out = out.split(key).join("[key]");
@@ -73,7 +81,7 @@ export function extractJson(text: string): unknown {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function groq<T>(p: Provider, system: string, messages: ChatMessage[], schema: z.ZodType<T>, maxTokens: number): Promise<T> {
+async function groq<T>(p: Provider, system: string, messages: ChatMessage[], schema: z.ZodType<T>, maxTokens: number, deadline: number): Promise<T> {
   const body = (tokens: number) => JSON.stringify({
     model: p.model,
     messages: [{ role: "system", content: system }, ...messages],
@@ -84,14 +92,17 @@ async function groq<T>(p: Provider, system: string, messages: ChatMessage[], sch
   });
   let tokens = maxTokens;
   for (let attempt = 0; attempt < 3; attempt++) {
+    const left = deadline - Date.now();
+    if (left < 5_000) throw tooSlow();
     let res: Response;
     try {
       res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
         method: "POST",
         headers: { Authorization: `Bearer ${p.key}`, "Content-Type": "application/json" },
-        body: body(tokens), cache: "no-store", signal: AbortSignal.timeout(50_000),
+        body: body(tokens), cache: "no-store", signal: AbortSignal.timeout(Math.min(50_000, left)),
       });
-    } catch {
+    } catch (e) {
+      if ((e as Error)?.name === "TimeoutError" && deadline - Date.now() < 5_000) throw tooSlow();
       throw new LlmError("Couldn't reach the AI provider. Please try again.", 502);
     }
     if (res.status === 429) {
@@ -106,7 +117,7 @@ async function groq<T>(p: Provider, system: string, messages: ChatMessage[], sch
         throw err;
       }
       const wait = Number(res.headers.get("retry-after")) || 8;
-      if (wait <= 20 && attempt < 2) { await sleep(wait * 1000 + 300); continue; }
+      if (wait <= 20 && attempt < 2 && Date.now() + wait * 1000 < deadline - 10_000) { await sleep(wait * 1000 + 300); continue; }
       throw new LlmError(p.id === "free"
         ? "The free AI allowance is busy right now. Try again in a minute, or add your own free Groq key in Settings."
         : "Your Groq key is rate-limited right now. Wait a minute and try again.", 429, "busy");
@@ -137,9 +148,12 @@ async function groq<T>(p: Provider, system: string, messages: ChatMessage[], sch
   throw new LlmError("The AI provider is busy. Please try again.", 429, "busy");
 }
 
-async function anthropic<T>(p: Provider, system: string, messages: ChatMessage[], schema: z.ZodType<T>, maxTokens: number, fetchImpl?: typeof fetch): Promise<T> {
+async function anthropic<T>(p: Provider, system: string, messages: ChatMessage[], schema: z.ZodType<T>, maxTokens: number, deadline: number, fetchImpl?: typeof fetch): Promise<T> {
   // baseURL is pinned so an environment variable on the server can never send visitors' keys elsewhere.
-  const client = new Anthropic({ apiKey: p.key, baseURL: "https://api.anthropic.com", maxRetries: 2, timeout: 120_000, ...(fetchImpl ? { fetch: fetchImpl } : {}) });
+  // One retry at most, each attempt limited to half the time left, so both fit before the deadline.
+  const left = deadline - Date.now();
+  if (left < 10_000) throw tooSlow();
+  const client = new Anthropic({ apiKey: p.key, baseURL: "https://api.anthropic.com", maxRetries: 1, timeout: Math.floor(left / 2), ...(fetchImpl ? { fetch: fetchImpl } : {}) });
   const run = (structured: boolean) => client.beta.messages.stream({
     model: p.model,
     max_tokens: Math.max(maxTokens * 4, 16_000),
@@ -176,6 +190,7 @@ async function anthropic<T>(p: Provider, system: string, messages: ChatMessage[]
       if (/credit balance/i.test(m)) throw new LlmError("Your Anthropic account has no credits left.", 402, "quota");
       throw new LlmError(`Anthropic rejected the request: ${m}`, 400);
     }
+    if (e instanceof Anthropic.APIConnectionTimeoutError) throw tooSlow();
     if (e instanceof Anthropic.APIError) throw new LlmError(`Anthropic returned an error (${e.status ?? "?"}).`, 502);
     throw new LlmError("Couldn't reach Anthropic. Please try again.", 502);
   }
@@ -206,7 +221,7 @@ export async function freeBackIn(): Promise<string> {
   return resetIn(`try again in ${Math.max(1, Math.round((Math.min(...until) - Date.now()) / 1000))}s`);
 }
 
-async function freeComplete<T>(p: Provider, system: string, messages: ChatMessage[], schema: z.ZodType<T>, maxTokens: number): Promise<T> {
+async function freeComplete<T>(p: Provider, system: string, messages: ChatMessage[], schema: z.ZodType<T>, maxTokens: number, deadline: number): Promise<T> {
   const models = await freeModelsLeft(freeModels(p.model));
   if (!models.length) {
     const when = await freeBackIn();
@@ -215,7 +230,7 @@ async function freeComplete<T>(p: Provider, system: string, messages: ChatMessag
   let last: unknown;
   for (const model of models) {
     try {
-      return await groq({ ...p, model }, system, messages, schema, maxTokens);
+      return await groq({ ...p, model }, system, messages, schema, maxTokens, deadline);
     } catch (e) {
       last = e;
       if (!(e instanceof LlmError) || (e.code !== "quota" && e.code !== "busy")) throw e;
@@ -228,11 +243,12 @@ async function freeComplete<T>(p: Provider, system: string, messages: ChatMessag
   throw last;
 }
 
-export async function complete<T>(p: Provider, system: string, messages: ChatMessage[], schema: z.ZodType<T>, opts: { maxTokens?: number; fetchImpl?: typeof fetch } = {}): Promise<T> {
+export async function complete<T>(p: Provider, system: string, messages: ChatMessage[], schema: z.ZodType<T>, opts: { maxTokens?: number; fetchImpl?: typeof fetch; deadline?: number } = {}): Promise<T> {
   const maxTokens = opts.maxTokens ?? 3000;
+  const deadline = opts.deadline ?? Date.now() + AI_DEADLINE_MS;
   try {
-    if (p.id === "free") return await freeComplete(p, system, messages, schema, maxTokens);
-    return await (p.id === "anthropic" ? anthropic(p, system, messages, schema, maxTokens, opts.fetchImpl) : groq(p, system, messages, schema, maxTokens));
+    if (p.id === "free") return await freeComplete(p, system, messages, schema, maxTokens, deadline);
+    return await (p.id === "anthropic" ? anthropic(p, system, messages, schema, maxTokens, deadline, opts.fetchImpl) : groq(p, system, messages, schema, maxTokens, deadline));
   } catch (e) {
     if (e instanceof LlmError) e.site = p.id === "free";
     throw e;

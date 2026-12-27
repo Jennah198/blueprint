@@ -6,7 +6,7 @@ import { loadRepo } from "@/lib/server/repo";
 import { progressResponse, wantsProgress, type OnStage } from "@/lib/server/progress";
 import { getSession } from "@/lib/server/session";
 
-export const maxDuration = 120;
+export const maxDuration = 300; // AI calls give up before this (AI_DEADLINE_MS), so refunds still run
 
 /** POST { owner, repo, mode: ask|rederive|interview, messages: [{role, content}] } -> { reply, sources (cited, checked to exist), read (files shown to the AI), confidence } */
 export async function POST(req: Request) {

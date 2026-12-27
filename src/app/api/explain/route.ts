@@ -3,13 +3,15 @@ import { explainSection, PROMPT_VERSION } from "@/lib/llm/run";
 import { SECTION_IDS, type SectionId } from "@/lib/llm/sections";
 import type { Checks } from "@/lib/llm/verify";
 import { checkOrigin, errorResponse, HttpError, limitAnalyze, providerFrom, readJson, spendAi, visitor } from "@/lib/server/guard";
-import { loadRepo } from "@/lib/server/repo";
+import { loadFacts, loadRepo } from "@/lib/server/repo";
 import { getSession } from "@/lib/server/session";
 import { recordAi } from "@/lib/server/stats";
 import { progressResponse, wantsProgress, type OnStage } from "@/lib/server/progress";
 import { claim, getJson, release, setJson } from "@/lib/server/store";
 
-export const maxDuration = 120;
+// Vercel stops the function at this point; AI calls give up earlier (see AI_DEADLINE_MS) so the
+// visitor's allowance is refunded and the lock released instead of being cut off mid-way.
+export const maxDuration = 300;
 
 type Entry = { data: unknown; checks: Checks; by: string; at: string };
 const NO_STORE = { headers: { "Cache-Control": "no-store" } };
@@ -47,12 +49,19 @@ async function explain(req: Request, at: { where: string }, send: OnStage) {
     at.where = `explain:${section}`;
     const provider = providerFrom(req);
     const who = visitor(req);
-    const { facts, files } = await loadRepo(owner, repo, { onFetch: () => limitAnalyze(who), session: getSession(req) });
+    const session = getSession(req);
+    const onFetch = () => limitAnalyze(who);
+    // Facts come from the shared cache when anyone analysed this repo recently. The files (a download
+    // of up to 120 of them) are only fetched when an explanation actually has to be written.
+    let facts = await loadFacts(owner, repo, onFetch, session);
+    let files: Record<string, string> = {};
+    const loadFiles = async () => { const r = await loadRepo(owner, repo, { onFetch, session }); facts = r.facts; files = r.files; };
     const by = provider.id === "anthropic" ? provider.model : `groq:${provider.model}`;
 
     const write = async (): Promise<Entry> => {
       const refund = await spendAi(provider, who);
       try {
+        await loadFiles();
         const { data, checks } = await explainSection(section, facts, files, provider, send);
         await recordAi("explain");
         return { data, checks, by, at: new Date().toISOString() };
@@ -69,7 +78,8 @@ async function explain(req: Request, at: { where: string }, send: OnStage) {
       return { ...(await write()), cached: false };
     }
 
-    const base = `ai:${PROMPT_VERSION}:${owner}/${repo}@${facts.repo.sha}:${section}`.toLowerCase();
+    const keyFor = (sha: string) => `ai:${PROMPT_VERSION}:${owner}/${repo}@${sha}:${section}`.toLowerCase();
+    const base = keyFor(facts.repo.sha);
     const tier = provider.id === "anthropic" ? "claude" : "groq";
     const readTiers = tier === "claude" ? ["claude"] : ["claude", "groq"];
     const cached = async () => {
@@ -83,7 +93,7 @@ async function explain(req: Request, at: { where: string }, send: OnStage) {
     if (body.cachedOnly === true) return { data: null, cached: false, none: true };
 
     const lock = `${base}:${tier}:lock`;
-    if (!(await claim(lock, 100))) {
+    if (!(await claim(lock, maxDuration - 20))) {
       // someone else is writing this explanation right now: wait for theirs instead of paying again
       send({ stage: "waiting" });
       for (let i = 0; i < 45; i++) {
@@ -95,7 +105,8 @@ async function explain(req: Request, at: { where: string }, send: OnStage) {
     }
     try {
       const entry = await write();
-      await setJson(`${base}:${tier}`, entry, 14 * 86400);
+      // saved under the commit the files were actually read at (it can be newer than the cached facts)
+      await setJson(`${keyFor(facts.repo.sha)}:${tier}`, entry, 14 * 86400);
       return { ...entry, cached: false };
     } finally {
       await release(lock);

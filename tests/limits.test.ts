@@ -38,3 +38,18 @@ describe("the free allowance moves to the next model", async () => {
     } finally { globalThis.fetch = real; }
   });
 });
+
+describe("a slow provider ends in a normal error before the time limit", async () => {
+  const { complete } = await import("@/lib/llm/providers");
+  const { z } = await import("zod");
+  test("past the deadline, no request is even sent", async () => {
+    const real = globalThis.fetch;
+    let sent = 0;
+    globalThis.fetch = (async () => { sent++; return new Response("{}"); }) as typeof fetch;
+    try {
+      await expect(complete({ id: "groq", key: "gsk_" + "x".repeat(30), model: "openai/gpt-oss-120b" }, "s", [{ role: "user", content: "q" }], z.object({}), { deadline: Date.now() + 1000 }))
+        .rejects.toMatchObject({ code: "busy", status: 504 });
+      expect(sent).toBe(0);
+    } finally { globalThis.fetch = real; }
+  });
+});
