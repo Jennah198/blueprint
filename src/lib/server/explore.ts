@@ -1,4 +1,5 @@
 import "server-only";
+import { optedOut } from "./optout";
 import type { Facts } from "../analyze";
 import { pushList, readList } from "./store";
 
@@ -34,7 +35,8 @@ export async function listExplored(limit: number): Promise<Explored[]> {
   for (const e of await readList<Explored>(KEY, 300)) {
     if (!e || typeof e.fullName !== "string") continue;
     const k = e.fullName.toLowerCase();
-    if (seen.has(k) || e.stars < minStars()) continue;
+    const [owner = "", repo = ""] = k.split("/");
+    if (seen.has(k) || e.stars < minStars() || optedOut(owner, repo)) continue;
     seen.add(k);
     out.push(e);
     if (out.length >= limit) break;

@@ -53,3 +53,26 @@ describe("a slow provider ends in a normal error before the time limit", async (
     } finally { globalThis.fetch = real; }
   });
 });
+
+describe("alerts", () => {
+  test("off without both settings; on, one message an hour per kind, with the cleaned text only", async () => {
+    const { alert } = await import("@/lib/server/errors");
+    const sent: { url: string; body: string }[] = [];
+    const fake = (async (url: string, init: RequestInit) => { sent.push({ url, body: String(init.body) }); return new Response("{}"); }) as unknown as typeof fetch;
+    const entry = { at: "", where: "explain", status: 502, code: "upstream", message: "Groq said no" };
+    expect(await alert(entry, fake)).toBe(false);
+    process.env.ALERT_TELEGRAM_BOT_TOKEN = "123456:test-token";
+    process.env.ALERT_TELEGRAM_CHAT_ID = "42";
+    try {
+      expect(await alert({ ...entry, where: "alert-test" }, fake)).toBe(true);
+      expect(await alert({ ...entry, where: "alert-test" }, fake)).toBe(false); // same kind, same hour
+      expect(sent).toHaveLength(1);
+      expect(sent[0].url).toBe("https://api.telegram.org/bot123456:test-token/sendMessage");
+      expect(JSON.parse(sent[0].body)).toMatchObject({ chat_id: "42" });
+      expect(JSON.parse(sent[0].body).text).toContain("Groq said no");
+    } finally {
+      delete process.env.ALERT_TELEGRAM_BOT_TOKEN;
+      delete process.env.ALERT_TELEGRAM_CHAT_ID;
+    }
+  });
+});

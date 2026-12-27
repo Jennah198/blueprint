@@ -1,6 +1,7 @@
 import "server-only";
 import { buildFacts, type Facts } from "../analyze";
 import { fetchSnapshot, validName, RepoError, type Snapshot } from "../github";
+import { refuseIfOptedOut } from "./optout";
 import type { Session } from "./session";
 import { getJson, localGet, localSet, setJson } from "./store";
 
@@ -14,6 +15,7 @@ export type Loaded = { facts: Facts; files: Record<string, string> };
  * memory under their user id, briefly: private code never enters the shared cache.
  */
 export async function loadRepo(owner: string, repo: string, opts: { onFetch?: () => Promise<void>; session?: Session | null } = {}): Promise<Loaded & { cached: boolean }> {
+  refuseIfOptedOut(owner, repo);
   try {
     return await loadPublic(owner, repo, opts);
   } catch (e) {
@@ -62,6 +64,7 @@ async function loadPublic(owner: string, repo: string, opts: { onFetch?: () => P
 /** Facts only (no file contents): served from the shared cache when another visitor just analysed it. */
 export async function loadFacts(owner: string, repo: string, onFetch: () => Promise<void>, session?: Session | null): Promise<Facts> {
   if (!validName(owner, repo)) throw new RepoError("Invalid repository name.");
+  refuseIfOptedOut(owner, repo);
   const id = `${owner}/${repo}`.toLowerCase();
   const latest = await getJson<{ facts: Facts }>(`latest:${FACTS_VERSION}:${id}`);
   if (latest) return latest.facts;

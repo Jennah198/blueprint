@@ -2,6 +2,7 @@ import "server-only";
 import type { Facts } from "../analyze";
 import { RepoError, validName } from "../github";
 import { HttpError } from "./guard";
+import { optedOut } from "./optout";
 import { loadRepo } from "./repo";
 import { getJson, incr, setJson } from "./store";
 
@@ -46,7 +47,7 @@ export function cardFrom(f: Facts): RepoCard {
 }
 
 export async function repoCard(owner: string, repo: string, opts: { build?: boolean } = {}): Promise<RepoCard | null> {
-  if (!validName(owner, repo)) return null;
+  if (!validName(owner, repo) || optedOut(owner, repo)) return null;
   const hit = await getJson<RepoCard>(key(owner, repo));
   if (hit) return hit;
   if (!opts.build) return null;

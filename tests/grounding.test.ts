@@ -262,3 +262,25 @@ describe("progress while an answer is written", async () => {
     await expect(viaFetch(Response.json({ error: "Cross-site request blocked.", code: "origin" }, { status: 403 }), () => {})).rejects.toMatchObject({ status: 403 });
   });
 });
+
+describe("owners can opt out", () => {
+  test("a listed repo, or a whole account, is refused before anything is fetched", async () => {
+    const { optedOut } = await import("@/lib/server/optout");
+    const list = "Acme/secret-sauce, someone  other/*";
+    expect(optedOut("acme", "Secret-Sauce", list)).toBe(true);
+    expect(optedOut("acme", "public-thing", list)).toBe(false);
+    expect(optedOut("SomeOne", "anything", list)).toBe(true);
+    expect(optedOut("other", "x", list)).toBe(true);
+    expect(optedOut("acme", "secret-sauce", "")).toBe(false);
+
+    const { loadFacts } = await import("@/lib/server/repo");
+    process.env.BLOCKED_REPOS = "acme/secret-sauce";
+    let fetched = false;
+    try {
+      await expect(loadFacts("acme", "secret-sauce", async () => { fetched = true; })).rejects.toMatchObject({ status: 403, code: "opted_out" });
+    } finally {
+      delete process.env.BLOCKED_REPOS;
+    }
+    expect(fetched).toBe(false);
+  });
+});

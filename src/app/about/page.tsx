@@ -58,7 +58,8 @@ export default function AboutPage() {
             answers were written, and how many people signed in. Signed-in people are counted by a keyed hash of their GitHub ID,
             never their name or email. Visitors are counted approximately, once per day, from a keyed hash that can&apos;t be turned
             back into an IP address and can&apos;t link one day to the next. When something fails on the server (the AI provider, a timeout, a crash), a short note of where and why is kept for the
-            owner to fix it: no IP address, no account, no private repository names, and secrets are removed from the message.
+            owner to fix it (and, if she has turned alerts on, sent to her on Telegram): no IP address, no account, no private
+            repository names, and secrets are removed from the message.
           </p>
           <p className="mt-2">Your colour theme is kept in a small cookie so the page loads in the right colours.</p>
           <p className="mt-2">
@@ -69,6 +70,20 @@ export default function AboutPage() {
           </p>
           <p className="mt-2">
             Blueprint also keeps a list of public repositories recently analysed (name, description, stack, stars, never who looked). Like the counts above, it is visible only to the site owner.
+          </p>
+        </section>
+        <section>
+          <h2 className="text-base font-medium text-chalk">If you own a repository</h2>
+          <p className="mt-2">
+            Blueprint reads only what GitHub already shows everyone: public repositories, and private ones whose owner installed
+            Blueprint&apos;s GitHub App. To stop Blueprint reading a private repository, uninstall the app or remove that repository
+            from it in your GitHub settings; it takes effect at once.
+          </p>
+          <p className="mt-2">
+            To have a public repository left out, <a href="https://github.com/Jennah198/blueprint/issues/new?title=Please%20leave%20out%20my%20repository" target="_blank" rel="noopener noreferrer" className="text-chalk underline decoration-line-strong underline-offset-4">open an issue on GitHub</a> from
+            the account that owns it, naming the repository (or the whole account). Once it&apos;s on the list, Blueprint refuses to
+            analyse, explain or answer questions about it, and its saved summary and share card are no longer shown. Saved data
+            about it expires on its own. Removal is done by hand, so it can take a few days.
           </p>
         </section>
         <section>

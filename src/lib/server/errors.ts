@@ -40,7 +40,32 @@ export async function recordError(e: Omit<ErrorEntry, "at" | "message"> & { mess
       incr(`errors:v1:day:${day()}`, 40 * 86400),
       bump("errors:v1:where", `${e.where} · ${e.code ?? e.status}`),
     ]);
+    await alert(entry);
   } catch { /* logging must never break a response */ }
+}
+
+/**
+ * Optional: a Telegram message to the site owner when something breaks, at most once an hour for each
+ * kind of failure, so a bad day is one message and not hundreds. Off unless both ALERT_TELEGRAM_BOT_TOKEN
+ * and ALERT_TELEGRAM_CHAT_ID are set. Sends only the already-cleaned entry: no IPs, accounts or secrets.
+ */
+export async function alert(entry: ErrorEntry, fetchImpl: typeof fetch = fetch): Promise<boolean> {
+  const token = process.env.ALERT_TELEGRAM_BOT_TOKEN, chat = process.env.ALERT_TELEGRAM_CHAT_ID;
+  if (!token || !chat || !/^\d+:[\w-]+$/.test(token)) return false;
+  const kind = `${entry.where}:${entry.code ?? entry.status}`;
+  if ((await incr(`alert:v1:${kind}:${new Date().toISOString().slice(0, 13)}`, 3600)) > 1) return false;
+  const text = `Blueprint: ${entry.where} failed (${entry.code ?? entry.status}).\n${entry.message}\nMore on /stats.`;
+  try {
+    const res = await fetchImpl(`https://api.telegram.org/bot${token}/sendMessage`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chat_id: chat, text, disable_web_page_preview: true }),
+      signal: AbortSignal.timeout(5000),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
 }
 
 export async function readErrors(limit = 30): Promise<{ recent: ErrorEntry[]; today: number; byKind: { name: string; count: number }[] }> {

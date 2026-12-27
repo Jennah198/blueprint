@@ -3,6 +3,7 @@ import { chat, CHAT_MODES, cleanHistory, type ChatMode } from "@/lib/llm/run";
 import { recordAi } from "@/lib/server/stats";
 import { checkOrigin, errorResponse, HttpError, limitAnalyze, providerFrom, readJson, spendAi, visitor } from "@/lib/server/guard";
 import { loadRepo } from "@/lib/server/repo";
+import { refuseIfOptedOut } from "@/lib/server/optout";
 import { progressResponse, wantsProgress, type OnStage } from "@/lib/server/progress";
 import { getSession } from "@/lib/server/session";
 
@@ -28,6 +29,7 @@ async function answer(req: Request, send: OnStage) {
   const owner = String(body.owner ?? ""), repo = String(body.repo ?? "");
   const mode = String(body.mode ?? "ask") as ChatMode;
   if (!validName(owner, repo)) throw new HttpError("Invalid repository name.", 400);
+  refuseIfOptedOut(owner, repo);
   if (!CHAT_MODES.includes(mode)) throw new HttpError("Unknown mode.", 400);
   const history = cleanHistory(body.messages);
   if (mode === "ask" && (!history.length || history[history.length - 1].role !== "user" || !history[history.length - 1].content.trim())) {

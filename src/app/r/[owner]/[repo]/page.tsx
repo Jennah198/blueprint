@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { Explorer } from "@/components/Explorer";
 import { validName } from "@/lib/github";
 import { repoCard } from "@/lib/server/card";
+import { OPTED_OUT_MESSAGE, optedOut } from "@/lib/server/optout";
 
 type Params = { owner: string; repo: string };
 
@@ -13,6 +14,7 @@ const savedCard = cache((owner: string, repo: string) => repoCard(owner, repo));
 export async function generateMetadata({ params }: { params: Promise<Params> }): Promise<Metadata> {
   const { owner, repo } = await params;
   if (!validName(owner, repo)) return { title: "Not found" };
+  if (optedOut(owner, repo)) return { title: `${owner}/${repo}`, description: OPTED_OUT_MESSAGE, robots: { index: false, follow: false } };
   // Only an already-saved summary is used here (never a fetch), so opening a page stays fast.
   const card = await savedCard(owner, repo);
   const stack = card?.stack.slice(0, 4).join(", ");

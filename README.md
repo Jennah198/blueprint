@@ -42,6 +42,14 @@ daily, weekly and monthly visitors, AI answers written, a 30-day chart and the m
 GitHub ID, visitors a HyperLogLog of a keyed hash of IP + day. It needs Upstash Redis to be permanent; without it the page
 says the numbers are per instance and reset.
 
+**Opting out.** A repository owner can ask, through a GitHub issue, to have a public repo left out (the About page
+says how). Add it to `BLOCKED_REPOS` (`owner/repo`, or `owner` for a whole account): Blueprint then refuses to analyse,
+explain or chat about it, and its saved card and Explore entry are no longer shown. Private repos are left out simply
+by uninstalling the GitHub App.
+
+**Alerts.** With `ALERT_TELEGRAM_BOT_TOKEN` and `ALERT_TELEGRAM_CHAT_ID` set, every failure that reaches the error log
+also sends a Telegram message, at most one an hour per kind of failure. Only the cleaned log entry is sent.
+
 ## How it works
 
 ```

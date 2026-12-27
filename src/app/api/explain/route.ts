@@ -4,6 +4,7 @@ import { SECTION_IDS, type SectionId } from "@/lib/llm/sections";
 import type { Checks } from "@/lib/llm/verify";
 import { checkOrigin, errorResponse, HttpError, limitAnalyze, providerFrom, readJson, spendAi, visitor } from "@/lib/server/guard";
 import { loadFacts, loadRepo } from "@/lib/server/repo";
+import { refuseIfOptedOut } from "@/lib/server/optout";
 import { getSession } from "@/lib/server/session";
 import { recordAi } from "@/lib/server/stats";
 import { progressResponse, wantsProgress, type OnStage } from "@/lib/server/progress";
@@ -45,6 +46,7 @@ async function explain(req: Request, at: { where: string }, send: OnStage) {
     const owner = String(body.owner ?? ""), repo = String(body.repo ?? "");
     const section = String(body.section ?? "") as SectionId;
     if (!validName(owner, repo)) throw new HttpError("Invalid repository name.", 400);
+    refuseIfOptedOut(owner, repo);
     if (!SECTION_IDS.includes(section)) throw new HttpError("Unknown section.", 400);
     at.where = `explain:${section}`;
     const provider = providerFrom(req);
