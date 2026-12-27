@@ -418,6 +418,106 @@
         "ask": "How are orchestras and instruments related?",
         "askSource": "express-main-example/sequelize/extra-setup.js"
       }
+    },
+    {
+      "repo": "gothinkster/react-redux-realworld-example-app",
+      "kind": "React single-page app: pages declared as <Route path> in JSX (React Router 5), including /@:username",
+      "stack": [
+        "React",
+        "React Router",
+        "Redux"
+      ],
+      "routes": [
+        "PAGE /",
+        "PAGE /editor/:slug",
+        "PAGE /article/:id",
+        "PAGE /@:username/favorites",
+        "PAGE /settings"
+      ],
+      "entities": [],
+      "ai": {
+        "mustNotSay": [
+          "Django",
+          "Prisma",
+          "Vue"
+        ],
+        "ask": "Where is the logged-in user's token kept?",
+        "askSource": "src/middleware.js"
+      }
+    },
+    {
+      "repo": "gothinkster/angular-realworld-example-app",
+      "kind": "Angular: route objects in app.routes.ts, with the profile pages loaded lazily from another file under the parent's path",
+      "stack": [
+        "Angular",
+        "TypeScript"
+      ],
+      "routes": [
+        "PAGE /",
+        "PAGE /tag/:tag",
+        "PAGE /profile/:username",
+        "PAGE /profile/:username/favorites",
+        "PAGE /editor/:slug"
+      ],
+      "entities": [],
+      "ai": {
+        "mustNotSay": [
+          "Django",
+          "Prisma",
+          "React"
+        ],
+        "ask": "Where is the logged-in user's token kept?",
+        "askSource": "src/app/core/auth/services/jwt.service.ts"
+      }
+    },
+    {
+      "repo": "sveltejs/realworld",
+      "kind": "SvelteKit: pages are src/routes/**/+page.svelte, with a route group and a folder mixing text and a parameter (@[user])",
+      "stack": [
+        "Svelte / SvelteKit"
+      ],
+      "routes": [
+        "PAGE /",
+        "PAGE /article/:slug",
+        "PAGE /profile/@:user",
+        "PAGE /profile/@:user/favorites",
+        "PAGE /editor/:slug"
+      ],
+      "entities": [],
+      "ai": {
+        "mustNotSay": [
+          "Django",
+          "Prisma",
+          "React"
+        ],
+        "ask": "How does the app know who is signed in on each request?",
+        "askSource": "src/hooks.server.js"
+      }
+    },
+    {
+      "repo": "realworld-apps/vue-realworld-example-app",
+      "kind": "Vue Router: a routes array in src/router/index.js",
+      "stack": [
+        "Vue"
+      ],
+      "routes": [
+        "PAGE /",
+        "PAGE /tag/:tag",
+        "PAGE /profile/:username/favorites",
+        "PAGE /article/:slug",
+        "PAGE /editor/:slug"
+      ],
+      "entities": [],
+      "ai": {
+        "mustNotSay": [
+          "Django",
+          "Prisma",
+          "React",
+          "Angular"
+        ],
+        "ask": "Where is the logged-in user's token kept?",
+        "askSource": "src/common/jwt.service.js"
+      }
     }
   ]
 }

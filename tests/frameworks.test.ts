@@ -464,3 +464,59 @@ test("Next.js intercepting routes aren't listed as extra pages", () => {
   const files = { "app/(shop)/products/@modal/(..)quickview/[id]/page.tsx": "export default function P() {}", "app/(shop)/quickview/[id]/page.tsx": "export default function P() {}", "app/feed/(.)photo/[id]/page.tsx": "x" };
   expect(paths(files)).toEqual(["PAGE /quickview/:id"]);
 });
+
+describe("frontend routers", () => {
+  const pages = (files: Record<string, string>) => findRoutes(Object.keys(files), files).filter((r) => r.kind === "page").map((r) => r.path);
+
+  test("React Router 5 and 6 JSX, with nesting, index routes and a catch-all left out", () => {
+    expect(pages({ "src/components/App.js": `<Switch>
+  <Route exact path="/" component={Home}/>
+  <Route path="/editor/:slug" component={Editor} />
+  <Route path="/@:username/favorites" component={ProfileFavorites} />
+</Switch>` })).toEqual(["/", "/editor/:slug", "/@:username/favorites"]);
+    expect(pages({ "src/App.tsx": `<Routes>
+  <Route path="/" element={<Layout />}>
+    <Route index element={<Home />} />
+    <Route path="settings" element={<Settings />} />
+    <Route path="article/:slug" element={<Article />}>
+      <Route path="comments" element={<Comments />} />
+    </Route>
+  </Route>
+  <Route path="*" element={<NotFound />} />
+</Routes>` })).toEqual(["/", "/settings", "/article/:slug", "/article/:slug/comments"]);
+  });
+
+  test("route objects: createBrowserRouter, Vue Router (redirects left out), Angular with lazy children", () => {
+    expect(pages({ "src/main.tsx": `const router = createBrowserRouter([{ path: "/", element: <Root />, children: [{ index: true, element: <Home /> }, { path: "team/:id", element: <Team /> }] }]);` }))
+      .toEqual(["/", "/team/:id"]);
+    expect(pages({ "src/router/index.js": `const router = createRouter({ history: createWebHistory(), routes: [
+  { name: "home", path: "/", component: () => import("@/views/Home") },
+  { path: "/old", redirect: "/" },
+  { path: "/profile/:username", component: Profile, children: [{ path: "favorites", component: Favs }] },
+] });` })).toEqual(["/", "/profile/:username", "/profile/:username/favorites"]);
+    expect(pages({
+      "src/app/app.routes.ts": `export const routes: Routes = [
+  { path: '', component: HomeComponent },
+  { path: 'profile', loadChildren: () => import('./features/profile/profile.routes') },
+  { path: '**', redirectTo: '' },
+];`,
+      "src/app/features/profile/profile.routes.ts": `const routes: Routes = [{ path: '', children: [{ path: ':username', component: ProfileComponent, children: [{ path: 'favorites', loadComponent: () => import('./fav') }] }] }];\nexport default routes;`,
+    })).toEqual(["/", "/profile", "/profile/:username", "/profile/:username/favorites"]);
+  });
+
+  test("file-based: SvelteKit, Nuxt, Remix (only when it's a Remix app) and TanStack Router", () => {
+    expect(pages({ "src/routes/+page.svelte": "", "src/routes/(app)/profile/@[user]/+page.svelte": "", "src/routes/article/[slug]/+page.svelte": "", "src/routes/api/+server.ts": "" }))
+      .toEqual(["/", "/profile/@:user", "/article/:slug"]);
+    expect(pages({ "pages/index.vue": "", "pages/users/[id].vue": "", "pages/blog/[...slug].vue": "", "components/pages/Card.vue": "" }))
+      .toEqual(["/", "/users/:id", "/blog/:slug*"]);
+    const remix = { "package.json": '{"dependencies":{"@remix-run/react":"2"}}', "app/routes/_index.tsx": "", "app/routes/notes.$noteId.tsx": "", "app/routes/notes._index.tsx": "", "app/routes/notes.tsx": "", "app/root.tsx": "" };
+    expect(pages(remix)).toEqual(["/", "/notes/:noteId", "/notes"]);
+    expect(pages({ "package.json": '{"dependencies":{"express":"4"}}', "app/routes/users.ts": "router.get('/x')" })).toEqual([]);
+    expect(pages({ "src/routes/posts.$postId.tsx": "export const Route = createFileRoute('/posts/$postId')({ component: Post })" })).toEqual(["/posts/:postId"]);
+  });
+
+  test("component files under pages/ aren't Next.js pages unless it's a Next.js app", () => {
+    const files = { "package.json": '{"dependencies":{"@angular/core":"19"}}', "src/app/features/article/pages/article/article.component.ts": "export default class ArticleComponent {}" };
+    expect(pages(files)).toEqual([]);
+  });
+});

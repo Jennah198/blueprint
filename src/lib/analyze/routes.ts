@@ -1,5 +1,5 @@
 /** Finds the URLs an app serves, from file names (Next.js) and from route declarations in code. */
-import { aspnetRoutes, deviseModules, laravelRoutes, nestGlobalPrefix, nestRoutes, railsRoutes, springContextPath, springRoutes } from "./routes-more";
+import { aspnetRoutes, deviseModules, fileRouterPage, laravelRoutes, nestGlobalPrefix, nestRoutes, railsRoutes, spaRoutes, springContextPath, springRoutes } from "./routes-more";
 
 /** `path` is the full URL path where it could be worked out; `declared` is the path as written next to the handler. */
 export type Route = { method: string; path: string; file: string; kind: "page" | "api"; declared?: string };
@@ -24,12 +24,18 @@ export function findRoutes(tree: string[], files: Record<string, string>): Route
   const out: Route[] = [];
   const seen = new Set<string>();
   const add = (r: Route) => {
-    const k = `${r.method} ${r.path} ${r.file}`;
+    // a page URL is listed once (a layout and its index page, or two files declaring "/", are the same page)
+    const k = r.kind === "page" ? `PAGE ${r.path}` : `${r.method} ${r.path} ${r.file}`;
     if (!seen.has(k) && out.length < 400) { seen.add(k); out.push(r); }
   };
 
+  // Remix and React Router 7 keep pages in app/routes/, named posts.$id.tsx
+  const usesNext = Object.entries(files).some(([p, t]) => /(^|\/)package\.json$/.test(p) && /"next"\s*:/.test(t));
+  const remix = Object.entries(files).some(([p, t]) => /(^|\/)package\.json$/.test(p) && /"(@remix-run\/[\w-]+|@react-router\/dev)"/.test(t));
   for (const file of tree) {
     if (/node_modules\//.test(file)) continue;
+    const fr = fileRouterPage(file, remix);
+    if (fr) { add(fr); continue; }
     // Next.js App Router: app/**/page.tsx and app/**/route.ts
     let m = file.match(/(^|\/)app\/(?:.*\/)?(page|route)\.(t|j)sx?$/);
     // intercepting routes, (..)photo/[id]: a modal over another page, showing a URL that's already listed
@@ -45,7 +51,7 @@ export function findRoutes(tree: string[], files: Record<string, string>): Route
       continue;
     }
     // Next.js Pages Router: pages/about.tsx -> /about, pages/blog/[id].tsx -> /blog/:id, pages/api/x.ts -> /api/x
-    m = file.match(/(^|\/)pages\/(.+)\.(t|j)sx?$/);
+    m = usesNext || !Object.keys(files).some((p) => /(^|\/)package\.json$/.test(p)) ? file.match(/(^|\/)pages\/(.+)\.(t|j)sx?$/) : null;
     if (m && files[file] !== undefined && !/(^|\/)_(app|document|error)$/.test(m[2])
       && /export\s+default|export\s+(async\s+)?function\s+handler/.test(files[file])) {
       const rel = m[2].replace(/(^|\/)index$/, "");
@@ -55,6 +61,16 @@ export function findRoutes(tree: string[], files: Record<string, string>): Route
       add({ method: isApi ? "ANY" : "PAGE", path, file, kind: isApi ? "api" : "page" });
     }
   }
+
+  // frontend routers first, so a route file loaded lazily by another (Angular loadChildren) is read once,
+  // under its parent's path, and not again on its own as if it started at /
+  const lazy = { files, consumed: new Set<string>() };
+  const spa = new Map<string, Route[]>();
+  for (const [file, text] of Object.entries(files)) {
+    if (/\.(t|j)sx?$|\.mjs$/.test(file) && !/\.(spec|test)\./.test(file) && !lazy.consumed.has(file)) spa.set(file, spaRoutes(file, text, lazy));
+  }
+  for (const f of lazy.consumed) spa.delete(f);
+  for (const rs of spa.values()) for (const r of rs) add(r);
 
   for (const [file, text] of Object.entries(files)) {
     if (/\.(t|j)sx?$|\.mjs$|\.cjs$/.test(file)) {

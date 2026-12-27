@@ -1,9 +1,9 @@
 {
   "summary": {
-    "at": "2026-12-27T12:29:18.573Z",
+    "at": "2026-12-27T12:36:18.745Z",
     "withAi": false,
-    "cases": 14,
-    "facts": "148/148"
+    "cases": 18,
+    "facts": "175/175"
   },
   "rows": [
     {
@@ -101,6 +101,34 @@
       "repo": "sequelize/express-example",
       "sha": "7304dc6",
       "facts": "7/7",
+      "missing": [],
+      "extraEntities": []
+    },
+    {
+      "repo": "gothinkster/react-redux-realworld-example-app",
+      "sha": "ee72eba",
+      "facts": "8/8",
+      "missing": [],
+      "extraEntities": []
+    },
+    {
+      "repo": "gothinkster/angular-realworld-example-app",
+      "sha": "a7a19c5",
+      "facts": "7/7",
+      "missing": [],
+      "extraEntities": []
+    },
+    {
+      "repo": "sveltejs/realworld",
+      "sha": "df79670",
+      "facts": "6/6",
+      "missing": [],
+      "extraEntities": []
+    },
+    {
+      "repo": "realworld-apps/vue-realworld-example-app",
+      "sha": "d461064",
+      "facts": "6/6",
       "missing": [],
       "extraEntities": []
     }

@@ -124,7 +124,9 @@ export function fileScore(path: string): number {
   if (/(^|\/)(models?|entities|schemas?|db|database)(\.\w+$|\/)/.test(p)) s += 60;
   if (/(^|\/)(drizzle|typeorm|sequelize|mongoose|knexfile)/.test(p)) s += 55;
   if (/(^|\/)(routes?|router|controllers?|api|handlers?|views|endpoints|urls)(\.\w+$|\/)/.test(p)) s += 55;
-  if (/(^|\/)(app|main|server|index|manage|wsgi|asgi|cli|__main__|bot)\.(py|ts|js|go|rs|mjs|cjs)$/.test(p)) s += 50;
+  if (/(^|\/)(app|main|server|index|manage|wsgi|asgi|cli|__main__|bot)\.(py|ts|js|go|rs|mjs|cjs|jsx|tsx)$/.test(p)) s += 50;
+  // frontend route files: app.routes.ts, profile.routes.ts, app-routing.module.ts, router/index.js
+  if (/[.-]routes?\.(t|j)sx?$|-routing\.module\.ts$|^(routing|routes?\.config)\.(t|j)sx?$/.test(name) || /(^|\/)router\/index\.(t|j)s$/.test(p)) s += 55;
   if (/(^|\/)(middleware|proxy|auth|security|config|settings)\.\w+$/.test(p)) s += 50;
   // Java, Kotlin, C#, PHP and Ruby name files after what they hold: ArticlesController.cs, ArticleApi.java, AppDbContext.cs
   if (/(controller|api|resource|endpoints?)\.(java|kt|cs|php|rb)$/.test(name)) s += 55;

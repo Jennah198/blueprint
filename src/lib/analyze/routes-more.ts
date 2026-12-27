@@ -4,6 +4,7 @@
  * when a prefix was added. Kept apart from routes.ts because each framework has its own small grammar.
  */
 import type { Route } from "./routes";
+import { matchBlock, topLevelEntries } from "./schema";
 
 const join = (a: string, b: string): string => {
   const parts = [a, b].map((p) => p.replace(/^\/+|\/+$/g, "")).filter(Boolean);
@@ -327,4 +328,115 @@ export function nestRoutes(file: string, text: string, globalPrefix = ""): Route
     }
   }
   return out;
+}
+
+// ---- single-page app routers ------------------------------------------------------------------------
+
+const page = (path: string, file: string): Route => ({ method: "PAGE", path: path || "/", file, kind: "page" });
+const relJoin = (parent: string, p: string) => (p.startsWith("/") ? join("", p) : join(parent, p));
+const strOf = (v: string | undefined) => v?.match(/^['"`]([^'"`]*)['"`]/)?.[1];
+
+type Lazy = { files: Record<string, string>; consumed: Set<string> };
+
+const stripComments = (t: string) => t.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/[^\n]*/g, "$1");
+
+/** The route arrays declared in a file: createBrowserRouter([...]), routes: [...], const routes: Routes = [...]. */
+function routeArrays(code: string): string[] {
+  const out: string[] = [];
+  for (const m of code.matchAll(/(?:create(?:Browser|Hash|Memory)Router|useRoutes|RouterModule\.for(?:Root|Child)|provideRouter)\s*\(\s*(?=\[)|\broutes\s*:\s*(?=\[)|(?:const|let|export\s+const)\s+\w*[rR]outes\w*\s*(?::\s*[\w.[\]<>]+\s*)?=\s*(?=\[)/g)) {
+    const arr = matchBlock(code, m.index! + m[0].length);
+    if (arr?.startsWith("[") && /\bpath\s*:/.test(arr)) out.push(arr);
+  }
+  return out;
+}
+
+/** Resolves import('./features/profile/profile.routes') from `from` to a file that was read. */
+function resolveImport(from: string, spec: string, files: Record<string, string>): string | undefined {
+  if (!spec.startsWith(".")) return undefined;
+  const parts = from.split("/").slice(0, -1);
+  for (const s of spec.split("/")) { if (s === "..") parts.pop(); else if (s !== ".") parts.push(s); }
+  const base = parts.join("/");
+  return [base, ...[".ts", ".js", ".tsx", ".jsx", "/index.ts", "/index.js"].map((e) => base + e)].find((p) => files[p] !== undefined && !/\/$/.test(p) && /\.(t|j)sx?$/.test(p));
+}
+
+/** Route objects: [{ path: 'a', children: [{ path: 'b' }] }] as used by React Router, Vue Router and Angular. */
+function walkRouteArray(arr: string, parent: string, file: string, out: Route[], depth = 0, lazy?: Lazy) {
+  if (depth > 6) return;
+  const inner = arr.slice(1, -1);
+  for (let i = 0; i < inner.length; i++) {
+    if (inner[i] !== "{") continue;
+    const obj = matchBlock(inner, i);
+    if (!obj) break;
+    i += obj.length - 1;
+    const entries = topLevelEntries(obj);
+    const get = (k: string) => entries.find((e) => e.key === k)?.value;
+    const raw = strOf(get("path"));
+    const index = /^true$/.test(get("index") ?? "");
+    const here = raw !== undefined ? relJoin(parent, raw) : parent;
+    const shows = /\b(component|element|loadComponent|loadChildren|lazy|Component|redirectTo|redirect|components)\b/.test(obj);
+    if ((raw !== undefined || index) && shows && !/^\*\*?$|^:pathMatch|^\(\.\*\)/.test(raw ?? "")) {
+      if (!get("redirectTo") && !get("redirect")) out.push(page(here, file));
+    }
+    const kids = get("children");
+    if (kids?.startsWith("[")) walkRouteArray(kids, here, file, out, depth + 1, lazy);
+    // Angular lazy routes: loadChildren: () => import('./features/profile/profile.routes')
+    const spec = get("loadChildren")?.match(/import\(\s*['"`]([^'"`]+)['"`]/)?.[1];
+    const target = spec && lazy ? resolveImport(file, spec, lazy.files) : undefined;
+    if (target && !lazy!.consumed.has(target)) {
+      lazy!.consumed.add(target);
+      for (const a of routeArrays(stripComments(lazy!.files[target]))) walkRouteArray(a, here, target, out, depth + 1, lazy);
+    }
+  }
+}
+
+/** JSX <Route path="x" ...> with nesting (React Router 5 and 6), and route-object arrays. */
+export function spaRoutes(file: string, text: string, lazy?: Lazy): Route[] {
+  const out: Route[] = [];
+  const code = text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/[^\n]*/g, "$1");
+  if (/<Route\b/.test(code)) {
+    const stack: string[] = [""];
+    for (const t of code.matchAll(/<Route\b((?:[^>"'{}]|"[^"]*"|'[^']*'|\{(?:[^{}]|\{[^{}]*\})*\})*?)(\/?)>|<\/Route>/g)) {
+      if (t[0] === "</Route>") { if (stack.length > 1) stack.pop(); continue; }
+      const attrs = t[1] ?? "";
+      const raw = attrs.match(/\bpath\s*=\s*(?:"([^"]*)"|'([^']*)'|\{\s*['"`]([^'"`]*)['"`]\s*\})/);
+      const p = raw ? raw[1] ?? raw[2] ?? raw[3] : undefined;
+      const parent = stack[stack.length - 1];
+      const here = p !== undefined ? relJoin(parent, p) : parent;
+      const shows = /\b(element|component|render|Component|lazy)\s*=/.test(attrs) || /\bindex\b/.test(attrs);
+      if ((p !== undefined || /\bindex\b/.test(attrs)) && shows && p !== "*") out.push(page(here, file));
+      if (t[2] !== "/") stack.push(here);
+    }
+  }
+  // route-object arrays: createBrowserRouter([...]), useRoutes([...]), new VueRouter({ routes: [...] }), Angular Routes
+  for (const arr of routeArrays(code)) walkRouteArray(arr, "", file, out, 0, lazy);
+  // TanStack Router: createFileRoute('/posts/$postId')
+  for (const m of code.matchAll(/create(?:File|Lazy)?Route\(\s*['"`](\/[^'"`]*)['"`]\s*\)/g)) {
+    const path = m[1].replace(/\/_[^/]+/g, "").replace(/\$([A-Za-z_]\w*)/g, ":$1").replace(/\/\$$/, "/*").replace(/\/$/, "");
+    out.push(page(path, file));
+  }
+  return out;
+}
+
+/**
+ * File-based routers, from the file tree alone: SvelteKit (src/routes/**\/+page.svelte), Nuxt
+ * (pages/**\/*.vue), and Remix / React Router 7 (app/routes/posts.$id.tsx).
+ */
+export function fileRouterPage(file: string, remix: boolean): Route | null {
+  const seg = (s: string) => s.replace(/^\[\[?\.\.\.(\w+)\]?\]$/, ":$1*").replace(/^\[\[(\w+)\]\]$/, ":$1?").replace(/\[(\w+)(?:=\w+)?\]/g, ":$1");
+  let m = file.match(/(?:^|\/)src\/routes\/(.*?)\/?\+page\.svelte$/);
+  if (m) return page("/" + m[1].split("/").filter((s) => s && !/^\(.*\)$/.test(s)).map(seg).join("/"), file);
+  m = file.match(/(?:^|\/)pages\/(.+)\.vue$/);
+  if (m && !/(^|\/)components?\//.test(file)) {
+    const parts = m[1].split("/").filter((s) => !/^\(.*\)$/.test(s));
+    if (parts[parts.length - 1] === "index") parts.pop();
+    return page("/" + parts.map(seg).join("/"), file);
+  }
+  m = remix ? file.match(/(?:^|\/)app\/routes\/([^/]+?)(?:\/route)?\.(t|j)sx?$/) : null;
+  if (m) {
+    const parts = m[1].split(".").filter((s) => s !== "_index" && !/^_/.test(s) && s !== "index" && s !== "route")
+      .map((s) => s.replace(/_$/, "").replace(/^\(\$(\w+)\)$/, ":$1?").replace(/^\$(\w+)$/, ":$1").replace(/^\$$/, "*").replace(/^\[(.+)\]$/, "$1"));
+    if (/^(root|entry\.)/.test(m[1])) return null;
+    return page("/" + parts.join("/"), file);
+  }
+  return null;
 }
