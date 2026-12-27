@@ -5,13 +5,8 @@ import { RepoCard } from "@/components/RepoCard";
 import { RepoForm } from "@/components/RepoForm";
 import { listExplored } from "@/lib/server/explore";
 import { viewerIsAdmin } from "@/lib/server/stats";
+import { EXAMPLES } from "@/lib/examples";
 
-const EXAMPLES = [
-  { repo: "fastapi/full-stack-fastapi-template", note: "FastAPI, React, PostgreSQL" },
-  { repo: "shadcn-ui/taxonomy", note: "Next.js, Prisma, auth" },
-  { repo: "gothinkster/node-express-realworld-example-app", note: "Express REST API" },
-  { repo: "excalidraw/excalidraw", note: "Large React frontend" },
-];
 
 const FEATURES = [
   { t: "Building blocks", d: "Every framework, database and service the project uses, each with a line on what it is." },

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import type { Facts } from "@/lib/analyze";
+import type { RepoCard } from "@/lib/server/card";
 import { api, ApiError } from "@/lib/client";
 import { ArchitectureTab, FilesTab, OverviewTab } from "./tabs/Structure";
 import { BackendTab, DataTab, FrontendTab } from "./tabs/Code";
@@ -27,7 +28,7 @@ export const TABS = [
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
 
-export function Explorer({ owner, repo }: { owner: string; repo: string }) {
+export function Explorer({ owner, repo, preview = null }: { owner: string; repo: string; preview?: RepoCard | null }) {
   const [facts, setFacts] = useState<Facts | null>(null);
   const [error, setError] = useState<{ message: string; code?: string } | null>(null);
   const [aiAllowed, setAiAllowed] = useState(false);
@@ -103,7 +104,7 @@ export function Explorer({ owner, repo }: { owner: string; repo: string }) {
       </div>
     );
   }
-  if (!facts) return <Loading owner={owner} repo={repo} />;
+  if (!facts) return <Loading owner={owner} repo={repo} preview={preview} />;
 
   const r = facts.repo;
   return (
@@ -111,10 +112,12 @@ export function Explorer({ owner, repo }: { owner: string; repo: string }) {
       <div className="mx-auto max-w-6xl px-6 pb-24 pt-10">
         <header className="flex flex-wrap items-start justify-between gap-6">
           <div className="min-w-0 max-w-3xl">
-            <a href={r.url} target="_blank" rel="noopener noreferrer" className="group block">
-              <span className="block font-mono text-sm text-faint">{r.owner}/</span>
-              <span className="mt-1 block break-words text-3xl font-medium tracking-tight group-hover:underline group-hover:decoration-line-strong group-hover:underline-offset-8">{r.name}</span>
-            </a>
+            <h1>
+              <a href={r.url} target="_blank" rel="noopener noreferrer" className="group block">
+                <span className="block font-mono text-sm font-normal text-faint">{r.owner}/</span>
+                <span className="mt-1 block break-words text-3xl font-medium tracking-tight group-hover:underline group-hover:decoration-line-strong group-hover:underline-offset-8">{r.name}</span>
+              </a>
+            </h1>
             {r.description && <p className="mt-3 leading-7 text-muted">{r.description}</p>}
           </div>
           <div className="flex w-64 flex-col items-stretch gap-2">
@@ -178,7 +181,7 @@ export function Explorer({ owner, repo }: { owner: string; repo: string }) {
   );
 }
 
-function Loading({ owner, repo }: { owner: string; repo: string }) {
+function Loading({ owner, repo, preview }: { owner: string; repo: string; preview: RepoCard | null }) {
   const steps = ["Fetching the file tree from GitHub", "Reading manifests, schemas and routes", "Detecting the stack and data model", "Running security checks", "Drawing the architecture"];
   const [i, setI] = useState(0);
   useEffect(() => {
@@ -186,10 +189,22 @@ function Loading({ owner, repo }: { owner: string; repo: string }) {
     return () => clearInterval(t);
   }, [steps.length]);
   return (
-    <div className="mx-auto max-w-xl px-6 py-24" aria-live="polite">
-      <p className="font-mono text-[13px] text-faint">{owner}/</p>
-      <p className="mt-1 text-2xl font-medium">{repo}</p>
-      <ol className="mt-8 space-y-3">
+    <div className="mx-auto max-w-xl px-6 py-24">
+      <h1>
+        <span className="block font-mono text-[13px] font-normal text-faint">{owner}/</span>
+        <span className="mt-1 block text-2xl font-medium">{repo}</span>
+      </h1>
+      {preview && (
+        <div className="mt-4 space-y-3 text-sm text-muted">
+          {preview.description && <p className="leading-6">{preview.description}</p>}
+          {preview.stack.length > 0 && <p>Built with {preview.stack.join(", ")}</p>}
+          {preview.flow.length > 1 && <p>How it fits together: {preview.flow.join(" → ")}</p>}
+          <p className="text-faint">
+            {[preview.routes ? `${preview.routes} API routes` : "", preview.entities ? `${preview.entities} data models` : "", preview.languages.length ? `written in ${preview.languages.join(", ")}` : ""].filter(Boolean).join(" · ")}
+          </p>
+        </div>
+      )}
+      <ol className="mt-8 space-y-3" aria-live="polite">
         {steps.map((s, n) => (
           <li key={s} className={`flex items-center gap-3 text-sm transition-colors duration-300 ${n <= i ? "text-chalk" : "text-faint"}`}>
             <span className="flex w-4 justify-center" aria-hidden>

@@ -8,11 +8,11 @@ import { ThemeButton, ThemeProvider } from "@/components/Theme";
 import { THEME_COLOR, THEME_COOKIE, validTheme } from "@/lib/theme";
 import { viewerIsAdmin } from "@/lib/server/stats";
 import "./globals.css";
+import { SITE } from "@/lib/site";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
-const SITE = process.env.SITE_URL ?? (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "http://localhost:3000");
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE),
