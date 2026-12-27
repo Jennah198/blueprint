@@ -30,7 +30,7 @@ export function AuthButton() {
   const { configured, user, loading, signOut } = useAuth();
   if (loading || !configured) return null;
   if (!user) {
-    return <a href={signInHref()} className="inline-flex h-8 items-center rounded-md px-2 text-[13px] text-muted transition-colors duration-150 hover:text-chalk">Sign in</a>;
+    return <a href={signInHref()} className="inline-flex h-8 items-center whitespace-nowrap rounded-md px-2 text-[13px] text-muted transition-colors duration-150 hover:text-chalk">Sign in</a>;
   }
   return (
     <span className="flex items-center gap-2 text-[13px] text-muted">

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Facts } from "@/lib/analyze";
 import type { RepoCard } from "@/lib/server/card";
 import { api, ApiError } from "@/lib/client";
@@ -153,24 +153,13 @@ export function Explorer({ owner, repo, preview = null }: { owner: string; repo:
               }} />
               <span>
                 <span className="text-chalk">Use AI explanations for this repo</span>{" "}
-                <span className="text-muted">Each AI request sends excerpts of this private code to the AI provider (Groq, or Anthropic if you use your own key). Answers aren&apos;t stored by Blueprint. Leave it off to see only what&apos;s computed from the code.</span>
+                <span className="text-muted">Each AI request sends excerpts of this private code to the AI service: Groq on the free allowance, or the service your own key is for (Gemini, OpenAI or Anthropic). Answers aren&apos;t stored by Blueprint. Leave it off to see only what&apos;s computed from the code.</span>
               </span>
             </label>
           </div>
         )}
 
-        <nav id="tab-top" aria-label="Sections" className="sticky top-14 z-20 -mx-6 mt-8 overflow-x-auto border-b border-line bg-ink/90 px-6 backdrop-blur">
-          <ul className="flex min-w-max gap-1" role="tablist">
-            {TABS.map((t) => (
-              <li key={t.id}>
-                <button role="tab" aria-selected={tab === t.id} onClick={() => go(t.id)}
-                  className={`-mb-px h-11 border-b px-3 text-sm transition-colors duration-150 ${tab === t.id ? "border-chalk text-chalk" : "border-transparent text-muted hover:text-chalk"}`}>
-                  {t.label}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </nav>
+        <TabBar tab={tab} go={go} />
 
         <div className="mt-8" role="tabpanel">
           {tab === "overview" && <OverviewTab facts={facts} />}
@@ -238,5 +227,42 @@ function CopyLink() {
       {done ? <Check size={15} strokeWidth={1.5} aria-hidden /> : <Link2 size={15} strokeWidth={1.5} aria-hidden />}
       <span aria-live="polite">{done ? "Link copied" : "Copy link"}</span>
     </button>
+  );
+}
+
+/** The section tabs. On a narrow screen they scroll sideways; a fade at either edge says more tabs are hidden there. */
+function TabBar({ tab, go }: { tab: TabId; go: (t: TabId) => void }) {
+  const ref = useRef<HTMLElement>(null);
+  const [edges, setEdges] = useState({ left: false, right: false });
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const update = () => setEdges({ left: el.scrollLeft > 4, right: el.scrollLeft + el.clientWidth < el.scrollWidth - 4 });
+    update();
+    el.addEventListener("scroll", update, { passive: true });
+    window.addEventListener("resize", update);
+    return () => { el.removeEventListener("scroll", update); window.removeEventListener("resize", update); };
+  }, []);
+  // keep the chosen tab on screen, e.g. when the Ask tab is opened from a link further down the page
+  useEffect(() => {
+    ref.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [tab]);
+  return (
+    <div className="sticky top-14 z-20 -mx-6 mt-8">
+      <nav ref={ref} id="tab-top" aria-label="Sections" className="overflow-x-auto border-b border-line bg-ink/90 px-6 backdrop-blur [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <ul className="flex min-w-max gap-1" role="tablist">
+          {TABS.map((t) => (
+            <li key={t.id}>
+              <button role="tab" aria-selected={tab === t.id} onClick={() => go(t.id)}
+                className={`-mb-px h-11 border-b px-3 text-sm transition-colors duration-150 ${tab === t.id ? "border-chalk text-chalk" : "border-transparent text-muted hover:text-chalk"}`}>
+                {t.label}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </nav>
+      <div aria-hidden className={`pointer-events-none absolute inset-y-0 left-0 w-14 bg-gradient-to-r from-ink to-transparent transition-opacity duration-150 ${edges.left ? "opacity-100" : "opacity-0"}`} />
+      <div aria-hidden className={`pointer-events-none absolute inset-y-0 right-0 w-14 bg-gradient-to-l from-ink to-transparent transition-opacity duration-150 ${edges.right ? "opacity-100" : "opacity-0"}`} />
+    </div>
   );
 }
