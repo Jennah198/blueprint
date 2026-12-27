@@ -1,8 +1,11 @@
 /**
  * The module map: which parts of the code import which, read from the import statements of the files
  * that were downloaded. Files are grouped into modules (folders), and an arrow from A to B means code in
- * A imports code in B. Covers JavaScript/TypeScript (relative imports and tsconfig path aliases like
- * "@/"), Python (absolute and relative) and Go (packages under the module path in go.mod).
+ * A imports code in B. Covers JavaScript/TypeScript (relative imports, tsconfig path aliases like "@/",
+ * and workspace packages in a monorepo), Python (absolute and relative), Go (packages under the module
+ * path in go.mod), Java and Kotlin (imports of the project's own packages), PHP (`use` through
+ * composer's PSR-4 map), C# (`using` of the project's own namespaces) and Ruby, which has no imports in
+ * Rails: there a file depends on another when it names a class or module only that file defines.
  */
 
 export type ModuleKind = "client" | "server" | "data" | "worker" | "program";
@@ -10,21 +13,21 @@ export type ModuleNode = { id: string; files: number; kind: ModuleKind; role: st
 export type ModuleEdge = { from: string; to: string; imports: number };
 export type ModuleMap = { nodes: ModuleNode[]; edges: ModuleEdge[]; imports: number };
 
-const CODE = /\.(m?[jt]sx?|cjs|vue|svelte|py|go)$/;
-const SKIP = /(^|\/)(node_modules|vendor|dist|build|\.next|__pycache__|tests?|__tests__|spec|e2e|fixtures?|__mocks__|migrations?)\/|\.(test|spec)\.|_test\.go$|(^|\/)test_[^/]*\.py$|\.d\.ts$/;
+const CODE = /\.(m?[jt]sx?|cjs|vue|svelte|py|go|rb|java|kt|php|cs)$/;
+const SKIP = /(^|\/)(node_modules|vendor|dist|build|\.next|__pycache__|tests?|__tests__|spec|e2e|fixtures?|__mocks__|migrations?|migrate|examples?|example-apps|templates|docs?)\/|\.(test|spec)\.|_test\.go$|(^|\/)test_[^/]*\.py$|_spec\.rb$|(Test|Tests)\.(java|kt|cs)$|\.d\.ts$/;
 const MAX_NODES = 14;
 
 const KINDS: [RegExp, ModuleKind, string][] = [
-  [/(^|\/)(models?|entities|schemas?|db|database|prisma|repositor(y|ies)|dao|store)$/i, "data", "Data and database access"],
-  [/(^|\/)(api|routes?|routers?|controllers?|handlers?|endpoints|views|urls|server|middlewares?)$/i, "server", "Handles requests"],
-  [/(^|\/)(components?|ui|pages|screens|widgets?|layouts?|hooks|styles?|views?|\([\w-]+\))$/i, "client", "Screens and UI"],
-  [/(^|\/)(services?|core|domain|usecases?|logic|jobs|workers?|tasks|queues?)$/i, "worker", "Business logic"],
-  [/(^|\/)(utils?|helpers?|common|shared|lib|libs|pkg|internal|config|settings|types?)$/i, "program", "Shared code and setup"],
+  [/(^|[\/.])(models?|entities|schemas?|db|database|prisma|repositor(y|ies)|dao|store)$/i, "data", "Data and database access"],
+  [/(^|[\/.])(api|routes?|routers?|controllers?|handlers?|endpoints|views|urls|server|middlewares?)$/i, "server", "Handles requests"],
+  [/(^|[\/.])(components?|ui|pages|screens|widgets?|layouts?|hooks|styles?|views?|\([\w-]+\))$/i, "client", "Screens and UI"],
+  [/(^|[\/.])(services?|core|domain|usecases?|logic|jobs|workers?|tasks|queues?)$/i, "worker", "Business logic"],
+  [/(^|[\/.])(utils?|helpers?|common|shared|lib|libs|pkg|internal|config|settings|types?)$/i, "program", "Shared code and setup"],
 ];
 
 function classify(id: string, ui: boolean): { kind: ModuleKind; role: string } {
   // routes/ in a React or Vue app are pages, not request handlers
-  if (ui && /(^|\/)(routes?|routers?|pages|views|app|features?)$/i.test(id)) return { kind: "client", role: "Pages" };
+  if (ui && /(^|[\/.])(routes?|routers?|pages|views|app|features?)$/i.test(id)) return { kind: "client", role: "Pages" };
   if (CONTAINERS.test(id.split("/").pop() ?? "") || id === "(root)") return { kind: "program", role: "Top-level code" };
   for (const [re, kind, role] of KINDS) if (re.test(id)) return { kind, role };
   return { kind: "program", role: "Code" };
@@ -67,7 +70,11 @@ function resolveJs(from: string, spec: string, tree: Set<string>, aliases: [stri
   if (spec.startsWith(".")) base = norm(from.slice(0, from.lastIndexOf("/") + 1) + spec);
   else for (const [prefix, dir] of aliases) if (prefix && spec.startsWith(prefix)) { base = norm(dir + spec.slice(prefix.length)); break; }
   if (base === undefined) return undefined; // a package from npm
-  return JS_EXT.map((e) => base + e).find((p) => tree.has(p));
+  const hit = JS_EXT.map((e) => base + e).find((p) => tree.has(p));
+  if (hit) return hit;
+  // TypeScript written for ES modules imports "./event.js" from event.ts
+  const m = base.match(/^(.*)\.(m|c)?jsx?$/);
+  return m ? [".ts", ".tsx", ".mts", ".cts"].map((e) => m[1] + e).find((p) => tree.has(p)) : undefined;
 }
 
 function resolvePy(from: string, line: string, tree: Set<string>, roots: string[]): string[] {
@@ -111,6 +118,30 @@ const OUTER = /^(backend|server|frontend|client|web|api|mobile)$/; // containers
  * frontend/src/components and backend/app/api/routes/items.py to backend/app/api. A module holding most
  * of the code is split one level deeper.
  */
+const JVM = /^(.*?\/)?src\/main\/(java|kotlin)\/(.+)\/[^/]+\.(java|kt)$/;
+
+/**
+ * In a monorepo the parts are its packages: the outermost folder with its own package.json above a file
+ * (packages/core/database, not each tiny plugin inside packages/app-store). Used when the code read spans
+ * three or more packages; otherwise folders are grouped as below. Java and Kotlin files are grouped by
+ * package instead (io.spring.api, io.spring.core), the way Java developers name the parts.
+ */
+function moduleKey(files: string[], tree: Set<string>): (f: string) => string {
+  const pkgDirs = [...tree].filter((p) => /\/package\.json$/.test(p) && !SKIP.test(p)).map((p) => p.slice(0, -"/package.json".length));
+  const outerPkg = (f: string) => pkgDirs.filter((d) => f.startsWith(d + "/")).sort((a, b) => a.length - b.length)[0];
+  const usePkgs = new Set(files.map(outerPkg).filter(Boolean)).size >= 3;
+  const jvm = files.map((f) => f.match(JVM)).filter((m): m is RegExpMatchArray => !!m).map((m) => m[3].split("/"));
+  let common: string[] = jvm[0] ?? [];
+  for (const segs of jvm) { let i = 0; while (i < common.length && i < segs.length && common[i] === segs[i]) i++; common = common.slice(0, i); }
+  const fallback = grouper(files);
+  return (f: string) => {
+    const j = f.match(JVM);
+    if (j && jvm.length >= 3) { const segs = j[3].split("/"); return segs.slice(0, Math.min(segs.length, common.length + 1)).join("."); }
+    if (usePkgs) { const d = outerPkg(f); if (d) return d; }
+    return fallback(f);
+  };
+}
+
 function grouper(files: string[]): (f: string) => string {
   const container = (s: string, i: number) => CONTAINERS.test(s) || (i === 0 && OUTER.test(s));
   const base = (f: string): string[] => {
@@ -141,6 +172,9 @@ export function moduleMap(files: Record<string, string>, treePaths: string[]): M
   const tree = new Set(treePaths);
   const code = Object.keys(files).filter((f) => CODE.test(f) && !SKIP.test(f));
   if (code.length < 3) return { nodes: [], edges: [], imports: 0 };
+  // imports are read from the files that were downloaded, but may point at any file in the repo, and a
+  // module's size is how many code files it really has
+  const all = treePaths.filter((f) => CODE.test(f) && !SKIP.test(f));
   const aliases = jsAliases(files, tree);
   // monorepo workspace packages: "@calcom/lib" -> packages/lib/, read from each package.json's name
   const workspaces: [string, string][] = Object.entries(files)
@@ -149,12 +183,28 @@ export function moduleMap(files: Record<string, string>, treePaths: string[]): M
     .filter((x): x is [string, string] => !!x)
     .sort((a, b) => b[0].length - a[0].length);
   const codeSet = code;
+  // packages whose package.json wasn't read: "@strapi/database" is guessed to be the one workspace folder
+  // named database/, and only when the scope matches the repo's own packages (never react, lodash, ...)
+  const scopes = new Set(workspaces.map(([n]) => n.match(/^(@[\w.-]+)\//)?.[1]).filter(Boolean));
+  const pkgFolders = new Map<string, string | null>();
+  for (const p of treePaths) {
+    if (!/\/package\.json$/.test(p) || SKIP.test(p)) continue;
+    const dir = p.slice(0, -"package.json".length), base = dir.split("/").slice(-2)[0];
+    pkgFolders.set(base, pkgFolders.has(base) ? null : dir);
+  }
+  const guessed = (spec: string): [string, string] | undefined => {
+    const m = spec.match(/^(@[\w.-]+)\/([\w.-]+)/);
+    if (!m || !scopes.has(m[1])) return undefined;
+    const dir = pkgFolders.get(m[2]) ?? pkgFolders.get(m[2].replace(/^(plugin|provider)-/, ""));
+    return dir ? [`${m[1]}/${m[2]}`, dir] : undefined;
+  };
   const inWorkspace = (spec: string): string | undefined => {
-    for (const [name, dir] of workspaces) {
+    const g = workspaces.some(([n]) => spec === n || spec.startsWith(n + "/")) ? undefined : guessed(spec);
+    for (const [name, dir] of g ? [g] : workspaces) {
       if (spec !== name && !spec.startsWith(name + "/")) continue;
       const sub = spec.slice(name.length + 1);
       if (sub) { const exact = resolveJs(dir + "x", "./" + sub, tree, []) ?? resolveJs(dir + "x", "./src/" + sub, tree, []); if (exact && codeSet.includes(exact)) return exact; }
-      return codeSet.find((c) => c.startsWith(dir)); // any read file of that package stands for it
+      return codeSet.find((c) => c.startsWith(dir)) ?? all.find((c) => c.startsWith(dir)); // any file of that package stands for it
     }
     return undefined;
   };
@@ -163,10 +213,10 @@ export function moduleMap(files: Record<string, string>, treePaths: string[]): M
   const goRoot = goMod && goMod[0].includes("/") ? goMod[0].slice(0, goMod[0].lastIndexOf("/") + 1) : "";
   const pyRoots = ["", "src", ...new Set(code.filter((f) => f.endsWith(".py")).map((f) => f.split("/")[0]).filter((d) => !d.endsWith(".py")))];
 
-  const key = grouper(code);
+  const key = moduleKey(all, tree);
   const counts = new Map<string, number>();
   const uiCount = new Map<string, number>();
-  for (const f of code) {
+  for (const f of all) {
     counts.set(key(f), (counts.get(key(f)) ?? 0) + 1);
     if (/\.(jsx|tsx|vue|svelte)$/.test(f)) uiCount.set(key(f), (uiCount.get(key(f)) ?? 0) + 1);
   }
@@ -178,8 +228,73 @@ export function moduleMap(files: Record<string, string>, treePaths: string[]): M
     imports++;
     if (a !== b) edges.set(`${a}\u0000${b}`, (edges.get(`${a}\u0000${b}`) ?? 0) + 1);
   };
+  // Java/Kotlin: com/x/app/service/UserService -> its file, and each package to its files
+  const jvmClass = new Map<string, string>(), jvmPkg = new Map<string, string>();
+  for (const c of all) {
+    const m = c.match(/\/(?:java|kotlin)\/(.+)\.(java|kt)$/);
+    if (!m) continue;
+    jvmClass.set(m[1], c);
+    const pkg = m[1].slice(0, m[1].lastIndexOf("/"));
+    if (!jvmPkg.has(pkg)) jvmPkg.set(pkg, c);
+  }
+  // PHP: composer.json's PSR-4 map, App\ -> app/ when there is none
+  const psr4: [string, string][] = [];
+  try {
+    const comp = files["composer.json"] ? JSON.parse(files["composer.json"]) as { autoload?: { "psr-4"?: Record<string, string | string[]> } } : {};
+    for (const [ns, dir] of Object.entries(comp.autoload?.["psr-4"] ?? {})) psr4.push([ns, (Array.isArray(dir) ? dir[0] : dir).replace(/\/?$/, "/")]);
+  } catch { /* not JSON: use the default */ }
+  if (!psr4.length) psr4.push(["App\\", "app/"]);
+  // C#: each namespace to a file that declares it
+  const csNs = new Map<string, string>();
+  for (const c of code) if (c.endsWith(".cs")) for (const m of files[c].matchAll(/^\s*namespace\s+([\w.]+)/gm)) if (!csNs.has(m[1])) csNs.set(m[1], c);
+  // Ruby: class and module names defined in exactly one file
+  const rbDefs = new Map<string, string | null>();
+  for (const c of code) {
+    if (!c.endsWith(".rb")) continue;
+    for (const m of files[c].matchAll(/^\s*(?:class|module)\s+([A-Z][\w:]*)/gm)) {
+      const name = m[1].split("::").pop()!;
+      rbDefs.set(name, rbDefs.has(name) && rbDefs.get(name) !== c ? null : c);
+    }
+  }
+
+  // Rails autoloading: Account lives in account.rb, AccountsController in accounts_controller.rb
+  const rbByName = new Map<string, string | null>();
+  for (const c of all) {
+    if (!/^(app|lib)\/.*\.rb$/.test(c)) continue;
+    const base = c.slice(c.lastIndexOf("/") + 1, -3);
+    rbByName.set(base, rbByName.has(base) ? null : c);
+  }
+  const underscore = (n: string) => n.replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2").replace(/([a-z\d])([A-Z])/g, "$1_$2").toLowerCase();
+
   for (const f of code) {
     const text = files[f];
+    if (f.endsWith(".rb")) {
+      const seen = new Set<string>();
+      const body = text.replace(/#.*$/gm, "");
+      for (const m of body.matchAll(/\b([A-Z][A-Za-z0-9]+)\b/g)) {
+        const target = rbDefs.get(m[1]) ?? rbByName.get(underscore(m[1]));
+        if (target && target !== f && !seen.has(target)) { seen.add(target); link(f, target); }
+      }
+      continue;
+    }
+    if (/\.(java|kt)$/.test(f)) {
+      for (const m of text.matchAll(/^import\s+(?:static\s+)?([\w.]+?)(\.\*)?\s*;?\s*$/gm)) {
+        const path = m[1].replace(/\./g, "/");
+        link(f, m[2] ? jvmPkg.get(path) : jvmClass.get(path) ?? jvmClass.get(path.slice(0, path.lastIndexOf("/"))));
+      }
+      continue;
+    }
+    if (f.endsWith(".php")) {
+      for (const m of text.matchAll(/^use\s+([\w\\]+)(?:\s+as\s+\w+)?\s*;/gm)) {
+        const ns = psr4.find(([prefix]) => m[1].startsWith(prefix));
+        if (ns) { const p = ns[1] + m[1].slice(ns[0].length).replace(/\\/g, "/") + ".php"; if (tree.has(p)) link(f, p); }
+      }
+      continue;
+    }
+    if (f.endsWith(".cs")) {
+      for (const m of text.matchAll(/^\s*using\s+(?:static\s+)?([\w.]+)\s*;/gm)) link(f, csNs.get(m[1]));
+      continue;
+    }
     if (/\.(m?[jt]sx?|cjs|vue|svelte)$/.test(f)) for (const s of jsSpecs(text)) link(f, resolveJs(f, s, tree, aliases) ?? (s.startsWith(".") ? undefined : inWorkspace(s)));
     else if (f.endsWith(".py")) for (const line of text.split("\n")) { if (/^\s*(from|import)\s/.test(line)) for (const t of resolvePy(f, line, tree, pyRoots)) link(f, t); }
     else if (f.endsWith(".go") && goModule) {
@@ -188,7 +303,7 @@ export function moduleMap(files: Record<string, string>, treePaths: string[]): M
       for (const imp of [...[...block.matchAll(/"([^"]+)"/g)].map((m) => m[1]), ...single]) {
         if (!imp.startsWith(goModule + "/")) continue;
         const dir = goRoot + imp.slice(goModule.length + 1);
-        link(f, code.find((c) => c.startsWith(dir + "/") && c.slice(dir.length + 1).indexOf("/") < 0 && c.endsWith(".go")));
+        link(f, all.find((c) => c.startsWith(dir + "/") && c.slice(dir.length + 1).indexOf("/") < 0 && c.endsWith(".go")));
       }
     }
   }

@@ -58,4 +58,63 @@ describe("module map", () => {
     expect(m.nodes.find((n) => n.id === "frontend/src/routes")).toMatchObject({ kind: "client", role: "Pages" });
     expect(map({ "a.ts": 'import "./b"', "b.ts": "" }).nodes).toEqual([]);
   });
+
+  test("groups Java by package and follows its imports", () => {
+    const j = (pkg: string, cls: string, imports: string[] = []) => [`src/main/java/${pkg.replace(/\./g, "/")}/${cls}.java`, `package ${pkg};\n${imports.map((i) => `import ${i};`).join("\n")}\nclass ${cls} {}`];
+    const m = map(Object.fromEntries([
+      j("io.app.api", "UsersApi", ["io.app.core.user.User", "io.app.application.UserQuery", "java.util.List"]),
+      j("io.app.core.user", "User"),
+      j("io.app.application", "UserQuery", ["io.app.core.user.*"]),
+    ]));
+    expect(edges(m)).toEqual(["io.app.api->io.app.application:1", "io.app.api->io.app.core:1", "io.app.application->io.app.core:1"]);
+    expect(m.nodes.find((n) => n.id === "io.app.api")?.kind).toBe("server");
+  });
+
+  test("links Rails files by the classes they name", () => {
+    const m = map({
+      "app/controllers/users_controller.rb": "class UsersController < ApplicationController\n  def show\n    @user = User.find(params[:id]) # Account is only a comment\n  end\nend",
+      "app/models/user.rb": "class User < ApplicationRecord\n  has_many :posts\nend",
+      "app/models/account.rb": "class Account < ApplicationRecord\nend",
+      "app/controllers/application_controller.rb": "class ApplicationController < ActionController::Base\nend",
+    });
+    expect(edges(m)).toEqual(["app/controllers->app/models:1"]);
+  });
+
+  test("follows PHP use statements through composer's PSR-4 map", () => {
+    const m = map({
+      "composer.json": JSON.stringify({ autoload: { "psr-4": { "App\\": "app/" } } }),
+      "app/Http/Controllers/PostController.php": "<?php\nnamespace App\\Http\\Controllers;\nuse App\\Models\\Post;\nuse Illuminate\\Http\\Request;\nclass PostController {}",
+      "app/Models/Post.php": "<?php\nnamespace App\\Models;\nclass Post {}",
+      "app/Models/User.php": "<?php\nnamespace App\\Models;\nclass User {}",
+    });
+    expect(edges(m)).toEqual(["app/Http->app/Models:1"]);
+  });
+
+  test("follows C# usings of the project's own namespaces", () => {
+    const m = map({
+      "src/Api/Controllers/UsersController.cs": "using System;\nusing Shop.Domain;\nnamespace Shop.Api.Controllers;\nclass UsersController {}",
+      "src/Domain/User.cs": "namespace Shop.Domain\n{\n  class User {}\n}",
+      "src/Domain/Order.cs": "namespace Shop.Domain;\nclass Order {}",
+    });
+    expect(edges(m)).toEqual(["src/Api->src/Domain:1"]);
+  });
+
+  test("maps monorepo packages, including ones whose package.json wasn't read", () => {
+    const m = map({
+      "packages/core/package.json": JSON.stringify({ name: "@acme/core" }),
+      "packages/core/src/index.ts": "export const a = 1;",
+      "packages/admin/src/app.tsx": 'import { a } from "@acme/core";\nimport { b } from "@acme/utils/strings";\nimport React from "react";',
+      "packages/utils/src/strings.ts": "export const b = 2;",
+    }, ["packages/admin/package.json", "packages/utils/package.json"]);
+    expect(edges(m)).toEqual(["packages/admin->packages/core:1", "packages/admin->packages/utils:1"]);
+  });
+
+  test("resolves TypeScript's .js import of a .ts file", () => {
+    const m = map({
+      "src/cli/main.ts": 'import { run } from "../core/run.js";',
+      "src/core/run.ts": "export function run() {}",
+      "src/core/other.ts": "export {}",
+    });
+    expect(edges(m)).toEqual(["src/cli->src/core:1"]);
+  });
 });

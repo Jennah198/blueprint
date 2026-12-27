@@ -296,13 +296,16 @@ export function FilesTab({ facts }: { facts: Facts }) {
   );
 }
 
+/** A module's name as written: a folder ends in "/", a Java package (io.spring.api) doesn't. */
+const modName = (id: string) => id === "(root)" ? "top-level files" : /^[\w-]+(\.[\w-]+)+$/.test(id) ? id : `${id}/`;
+
 const MODULE_KIND: Record<string, string> = { client: "client", server: "server", data: "storage", worker: "worker", program: "program" };
 
 /** Which folders import which, drawn from the import statements, with two-way imports pointed out. */
 function ModuleMapPanel({ facts }: { facts: Facts }) {
   const mm = facts.modules;
   const code = useMemo(() => mm && mm.edges.length ? flowchart(
-    mm.nodes.map((n) => ({ id: n.id, label: `${n.id === "(root)" ? "top-level files" : n.id + "/"} · ${n.files} ${n.files === 1 ? "file" : "files"}`, kind: MODULE_KIND[n.kind] })),
+    mm.nodes.map((n) => ({ id: n.id, label: `${modName(n.id)} · ${n.files} ${n.files === 1 ? "file" : "files"}`, kind: MODULE_KIND[n.kind] })),
     mm.edges.map((e) => ({ from: e.from, to: e.to, label: String(e.imports) })),
     "TD",
   ) : "", [mm]);
@@ -320,14 +323,17 @@ function ModuleMapPanel({ facts }: { facts: Facts }) {
         <p className="mt-2 text-sm leading-6 text-muted">
           <span className="text-chalk">Two-way imports:</span>{" "}
           {twoWay.slice(0, 4).map((e, i) => (
-            <span key={e.from + e.to}>{i > 0 && ", "}<span className="font-mono text-[0.8rem] text-chalk">{e.from}/</span> and <span className="font-mono text-[0.8rem] text-chalk">{e.to}/</span></span>
+            <span key={e.from + e.to}>{i > 0 && ", "}<span className="font-mono text-[0.8rem] text-chalk">{modName(e.from)}</span> and <span className="font-mono text-[0.8rem] text-chalk">{modName(e.to)}</span></span>
           ))}{" "}
           import each other. That&apos;s often fine in small projects, but it means neither can be understood or changed alone; it&apos;s where
           layers start to blur.
         </p>
       )}
       <p className="mt-2 text-xs text-faint">
-        Drawn from {mm.imports} imports between the {facts.totals.readFiles} files that were read{facts.totals.truncated ? "; this repo is larger than what was read, so it has more" : ""}. JavaScript, TypeScript, Python and Go imports are followed; packages from outside the repo aren&apos;t shown.
+        Drawn from {mm.imports} imports in the {facts.totals.readFiles} files that were read{facts.totals.truncated ? " (the repo has more, so the real counts are higher)" : ""}; file counts are for the whole repo. Imports are
+        followed in JavaScript, TypeScript, Python, Go, Java, Kotlin, PHP and C#, and between the packages of a monorepo. Ruby on Rails
+        loads classes by name instead of importing them, so there a file counts as using another when it names a class only that file
+        defines. Packages from outside the repo aren&apos;t shown.
       </p>
     </Panel>
   );
