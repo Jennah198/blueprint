@@ -53,8 +53,8 @@ const hour = () => new Date().toISOString().slice(0, 13);
 
 export const LIMITS = {
   analyzePerHour: Number(process.env.ANALYZE_PER_HOUR ?? 30),
-  freeAiPerDay: Number(process.env.FREE_AI_PER_VISITOR_PER_DAY ?? 15),
-  freeAiSiteWide: Number(process.env.FREE_AI_SITE_PER_DAY ?? 90),
+  freeAiPerDay: Number(process.env.FREE_AI_PER_VISITOR_PER_DAY ?? 8),
+  freeAiSiteWide: Number(process.env.FREE_AI_SITE_PER_DAY ?? 40),
   ownKeyPerHour: Number(process.env.OWN_KEY_PER_HOUR ?? 120),
 };
 

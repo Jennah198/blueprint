@@ -40,7 +40,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
 
 function SettingsDialog({ initial, onClose, onSave }: { initial: Settings; onClose: () => void; onSave: (s: Settings) => void }) {
   const [s, set] = useState<Settings>(initial);
-  const [status, setStatus] = useState<{ left: number; perDay: number; freeConfigured: boolean } | null>(null);
+  const [status, setStatus] = useState<{ left: number; perDay: number; freeConfigured: boolean; backIn?: string } | null>(null);
   const panel = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -69,7 +69,7 @@ function SettingsDialog({ initial, onClose, onSave }: { initial: Settings; onClo
         <fieldset className="mt-5 space-y-2">
           <legend className="sr-only">AI provider</legend>
           {([
-            ["free", "Free allowance", status ? (status.freeConfigured ? `${status.left} of ${status.perDay} free AI requests left today` : "Not available on this server") : "Shared daily allowance"],
+            ["free", "Free allowance", status ? (!status.freeConfigured ? "Not available on this server" : status.backIn ? `Used up for today. It comes back ${status.backIn}` : `${status.left} of ${status.perDay} free AI requests left today`) : "Shared daily allowance"],
             ["groq", "My own Groq key", "Free to create at console.groq.com — higher personal limits"],
             ["anthropic", "My own Anthropic key", "Claude: most thorough answers, billed to your Anthropic account"],
           ] as const).map(([id, title, sub]) => (

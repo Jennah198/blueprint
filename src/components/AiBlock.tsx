@@ -41,13 +41,14 @@ export function useExplain<K extends SectionId>(section: K, auto = false) {
   const onProgress = useCallback((p: Progress) => { setProgress(p); if (p.stage === "reading") setFilesRead(p.files); }, []);
   const [error, setError] = useState<ApiError | null>(null);
 
-  const run = useCallback(async (fresh = false) => {
+  const run = useCallback(async (fresh = false, cachedOnly = false) => {
     setLoading(true);
     setProgress(null);
     setFilesRead([]);
     setError(null);
     try {
-      const r = await apiProgress<Result<K>>("/api/explain", { owner, repo, section, fresh, allowPrivateAi: isPrivate && aiAllowed }, settings, onProgress);
+      const r = await apiProgress<Result<K> & { none?: boolean }>("/api/explain", { owner, repo, section, fresh, cachedOnly, allowPrivateAi: isPrivate && aiAllowed }, settings, onProgress);
+      if (r.none) return; // nobody has written this one yet: leave the button for the visitor to choose
       const withSha = { ...r, sha };
       memo.set(key, withSha as Result<SectionId>);
       if (!isPrivate) saveExplanation(fullName, section, { sha, data: r.data, by: r.by, at: r.at, checks: r.checks });
@@ -60,9 +61,10 @@ export function useExplain<K extends SectionId>(section: K, auto = false) {
   }, [owner, repo, section, settings, key, isPrivate, aiAllowed, sha, fullName, onProgress]);
 
   useEffect(() => {
+    // Only a saved explanation is shown on its own; writing a new one always waits for a click.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (auto && aiAllowed && !result && !memo.has(key)) void run();
-  }, [auto, aiAllowed, key, run, result]);
+    if (auto && aiAllowed && !isPrivate && !result && !memo.has(key)) void run(false, true);
+  }, [auto, aiAllowed, isPrivate, key, run, result]);
 
   return { result, loading, error, run, progress, filesRead };
 }

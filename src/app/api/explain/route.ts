@@ -39,7 +39,7 @@ export async function POST(req: Request) {
 async function explain(req: Request, at: { where: string }, send: OnStage) {
   {
     checkOrigin(req);
-    const body = await readJson<{ owner?: unknown; repo?: unknown; section?: unknown; fresh?: unknown; allowPrivateAi?: unknown }>(req, 2000);
+    const body = await readJson<{ owner?: unknown; repo?: unknown; section?: unknown; fresh?: unknown; allowPrivateAi?: unknown; cachedOnly?: unknown }>(req, 2000);
     const owner = String(body.owner ?? ""), repo = String(body.repo ?? "");
     const section = String(body.section ?? "") as SectionId;
     if (!validName(owner, repo)) throw new HttpError("Invalid repository name.", 400);
@@ -79,6 +79,8 @@ async function explain(req: Request, at: { where: string }, send: OnStage) {
     // Only a visitor using their own key may ask for a fresh one (the free allowance shouldn't pay twice).
     const fresh = body.fresh === true && provider.id !== "free";
     if (!fresh) { const hit = await cached(); if (hit) return { ...hit, cached: true }; }
+    // Opening a page only shows an explanation someone already paid for; writing one waits for a click.
+    if (body.cachedOnly === true) return { data: null, cached: false, none: true };
 
     const lock = `${base}:${tier}:lock`;
     if (!(await claim(lock, 100))) {

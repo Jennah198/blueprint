@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import type { z } from "zod";
+import { getJson, setJson } from "../server/store";
 
 /**
  * Talking to language models.
@@ -24,11 +25,18 @@ export function contextBudget(p: Provider): number {
   return p.id === "anthropic" ? 160_000 : 14_000;
 }
 
+/** "Please try again in 45m20.7s" → 2721 (seconds), or 0 when the text gives no wait. */
+export function resetSeconds(text: string): number {
+  const m = text.match(/try again in (?:(\d+)h)?(?:(\d+)m)?(?:([\d.]+)s)?/i);
+  if (!m || !(m[1] || m[2] || m[3])) return 0;
+  return Math.ceil(Number(m[1] ?? 0) * 3600 + Number(m[2] ?? 0) * 60 + Number(m[3] ?? 0));
+}
+
 /** "Please try again in 45m20.7s" → "in about 46 minutes". */
 export function resetIn(text: string): string {
-  const m = text.match(/try again in (?:(\d+)h)?(?:(\d+)m)?(?:([\d.]+)s)?/i);
-  if (!m || !(m[1] || m[2] || m[3])) return "";
-  const minutes = Math.ceil(Number(m[1] ?? 0) * 60 + Number(m[2] ?? 0) + Number(m[3] ?? 0) / 60);
+  const secs = resetSeconds(text);
+  if (!secs) return "";
+  const minutes = Math.ceil(secs / 60);
   if (minutes <= 1) return "in about a minute";
   if (minutes < 90) return `in about ${minutes} minutes`;
   return `in about ${Math.round(minutes / 60)} hours`;
@@ -37,6 +45,8 @@ export function resetIn(text: string): string {
 export class LlmError extends Error {
   /** True when the failure happened on the site's own key (the free allowance), so it's Blueprint's problem to fix. */
   site = false;
+  /** For a used-up daily allowance: seconds until the provider says it comes back. */
+  retryAfter = 0;
   constructor(message: string, public status = 502, public code: "busy" | "auth" | "quota" | "bad_output" | "refused" | "upstream" = "upstream") {
     super(message);
   }
@@ -89,9 +99,11 @@ async function groq<T>(p: Provider, system: string, messages: ChatMessage[], sch
       if (/per day|\b(TPD|RPD)\b/.test(why)) {
         // the day's allowance is used up: waiting a few seconds won't help, so say when it comes back
         const when = resetIn(why);
-        throw new LlmError(p.id === "free"
+        const err = new LlmError(p.id === "free"
           ? `The free AI has used up today's allowance${when ? `. It comes back ${when}` : ""}. You can add your own free Groq key in Settings to keep going.`
           : `Your Groq key has used up today's allowance${when ? `. It comes back ${when}` : ""}.`, 429, "quota");
+        err.retryAfter = resetSeconds(why);
+        throw err;
       }
       const wait = Number(res.headers.get("retry-after")) || 8;
       if (wait <= 20 && attempt < 2) { await sleep(wait * 1000 + 300); continue; }
@@ -169,9 +181,57 @@ async function anthropic<T>(p: Provider, system: string, messages: ChatMessage[]
   }
 }
 
+// ---- the free allowance: several models, so one running out isn't the end of the day ---------------
+
+/**
+ * Groq counts its free limits per model, so when the main model is busy this minute or has used up its
+ * day, the free allowance moves on to the next one. A model that has used up its day is remembered
+ * (until Groq says it comes back), so later visitors don't wait on a request that is sure to fail.
+ */
+const spentKey = (model: string) => `ai:spent:${model}`;
+
+export async function freeModelsLeft(models: readonly string[] = freeModels()): Promise<string[]> {
+  const spent = await Promise.all(models.map((m) => getJson<number>(spentKey(m)).catch(() => null)));
+  return models.filter((_, i) => !spent[i]);
+}
+
+export function freeModels(preferred = process.env.GROQ_MODEL || GROQ_MODELS[0]): string[] {
+  return [preferred, ...GROQ_MODELS.filter((m) => m !== preferred)];
+}
+
+/** When the free allowance comes back, for the message shown once every free model has used up its day. */
+export async function freeBackIn(): Promise<string> {
+  const until = (await Promise.all(freeModels().map((m) => getJson<number>(spentKey(m)).catch(() => null)))).filter((v): v is number => !!v);
+  if (!until.length) return "";
+  return resetIn(`try again in ${Math.max(1, Math.round((Math.min(...until) - Date.now()) / 1000))}s`);
+}
+
+async function freeComplete<T>(p: Provider, system: string, messages: ChatMessage[], schema: z.ZodType<T>, maxTokens: number): Promise<T> {
+  const models = await freeModelsLeft(freeModels(p.model));
+  if (!models.length) {
+    const when = await freeBackIn();
+    throw new LlmError(`The free AI has used up today's allowance${when ? `. It comes back ${when}` : ""}. You can add your own key in Settings to keep going.`, 429, "quota");
+  }
+  let last: unknown;
+  for (const model of models) {
+    try {
+      return await groq({ ...p, model }, system, messages, schema, maxTokens);
+    } catch (e) {
+      last = e;
+      if (!(e instanceof LlmError) || (e.code !== "quota" && e.code !== "busy")) throw e;
+      if (e.code === "quota") {
+        const secs = e.retryAfter || 3600;
+        await setJson(spentKey(model), Date.now() + secs * 1000, secs).catch(() => {});
+      }
+    }
+  }
+  throw last;
+}
+
 export async function complete<T>(p: Provider, system: string, messages: ChatMessage[], schema: z.ZodType<T>, opts: { maxTokens?: number; fetchImpl?: typeof fetch } = {}): Promise<T> {
   const maxTokens = opts.maxTokens ?? 3000;
   try {
+    if (p.id === "free") return await freeComplete(p, system, messages, schema, maxTokens);
     return await (p.id === "anthropic" ? anthropic(p, system, messages, schema, maxTokens, opts.fetchImpl) : groq(p, system, messages, schema, maxTokens));
   } catch (e) {
     if (e instanceof LlmError) e.site = p.id === "free";

@@ -14,3 +14,27 @@ describe("provider limits are explained honestly", () => {
     expect(worthLogging(429, "quota", true)).toBe(true); // Groq's daily limit on the site's key
   });
 });
+
+describe("the free allowance moves to the next model", async () => {
+  const { complete, freeModelsLeft, freeModels } = await import("@/lib/llm/providers");
+  const { z } = await import("zod");
+  test("a model that used up its day is skipped, and remembered", async () => {
+    const real = globalThis.fetch;
+    const asked: string[] = [];
+    globalThis.fetch = (async (_u: RequestInfo | URL, init?: RequestInit) => {
+      const model = JSON.parse(String(init?.body)).model as string;
+      asked.push(model);
+      if (model === freeModels()[0]) return new Response(JSON.stringify({ error: { message: "Rate limit reached on tokens per day (TPD): Limit 200000. Please try again in 10m0s." } }), { status: 429 });
+      return new Response(JSON.stringify({ choices: [{ message: { content: '{"ok":true}' }, finish_reason: "stop" }] }), { status: 200 });
+    }) as typeof fetch;
+    try {
+      const out = await complete({ id: "free", key: "gsk_test", model: freeModels()[0] }, "s", [{ role: "user", content: "q" }], z.object({ ok: z.boolean() }));
+      expect(out).toEqual({ ok: true });
+      expect(asked).toEqual(freeModels());
+      expect(await freeModelsLeft()).toEqual(freeModels().slice(1));
+      asked.length = 0;
+      await complete({ id: "free", key: "gsk_test", model: freeModels()[0] }, "s", [{ role: "user", content: "q" }], z.object({ ok: z.boolean() }));
+      expect(asked).toEqual(freeModels().slice(1)); // the used-up model isn't asked again
+    } finally { globalThis.fetch = real; }
+  });
+});
