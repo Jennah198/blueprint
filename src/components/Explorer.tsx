@@ -131,6 +131,14 @@ export function Explorer({ owner, repo, preview = null }: { owner: string; repo:
           </div>
         </header>
 
+        {(facts.totals.truncated || facts.totals.files > 400) && (
+          <p className="mt-6 rounded-lg border border-line bg-paper px-4 py-3 text-sm text-muted">
+            <span className="text-chalk">A large repository.</span> Blueprint read {facts.totals.readFiles.toLocaleString("en-US")} of its{" "}
+            {facts.totals.files.toLocaleString("en-US")}{facts.totals.truncated ? "+" : ""} files: the ones that say the most about how it&apos;s built
+            (manifests, entry points, routes, models, config). Routes, data models and AI answers cover what was read, so parts of the project may be missing
+          </p>
+        )}
+
         {r.private && (
           <div className="mt-6 rounded-xl border border-amber/25 bg-amber/5 p-4 text-sm">
             <p className="font-medium text-amber">Private repository</p>
