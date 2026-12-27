@@ -155,6 +155,7 @@ html { caret-color: var(--color-mark); accent-color: var(--color-mark); }
   --mermaid-erRowEvenTextColor: var(--color-chalk);
 }
 .diagram svg { margin-inline: auto; }
+.diagram-actual svg { max-width: none !important; width: var(--diagram-w) !important; }
 
 @keyframes menu-in {
   from { opacity: 0; transform: translateY(-4px); }

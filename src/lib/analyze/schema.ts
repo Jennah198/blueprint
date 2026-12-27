@@ -9,7 +9,7 @@ export type Entity = { name: string; fields: Field[]; source: string; table?: st
 export type Relation = { from: string; to: string; label: string; cardinality: "one-to-one" | "one-to-many" | "many-to-many" | "many-to-one" };
 export type DataModel = { entities: Entity[]; relations: Relation[]; sources: string[] };
 
-const MAX_ENTITIES = 60;
+const MAX_ENTITIES = 400; // Mastodon has ~150 tables, cal.com ~100 models; the diagram draws the most connected ones
 
 function prisma(file: string, text: string, model: DataModel) {
   const names = new Set([...text.matchAll(/^model\s+(\w+)\s*\{/gm)].map((m) => m[1]));

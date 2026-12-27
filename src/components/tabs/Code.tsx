@@ -1,8 +1,9 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
+import { MAX_ROUTES } from "@/lib/analyze/limits";
 import type { Facts } from "@/lib/analyze";
-import { erDiagram } from "@/lib/diagrams";
+import { ER_MAX, erDiagram } from "@/lib/diagrams";
 import { AiBlock } from "../AiBlock";
 import { Markdown } from "../Markdown";
 import { Mermaid } from "../Mermaid";
@@ -23,14 +24,46 @@ function StackStrip({ facts, cats }: { facts: Facts; cats: Set<string> }) {
 
 const METHOD_TONE = (m: string) => m === "GET" ? "low" : m === "DELETE" ? "high" : m === "BOT" ? "good" : "medium";
 
+const SHOWN = 150;
+
+/**
+ * A long list stays usable: a filter box (by path, method or file) once there are more than 20 entries,
+ * the first 150 matches, and a button for the rest.
+ */
+function useFiltered(routes: Facts["routes"]) {
+  const [q, setQ] = useState("");
+  const [all, setAll] = useState(false);
+  const matches = useMemo(() => {
+    const t = q.trim().toLowerCase();
+    return t ? routes.filter((r) => `${r.method} ${r.path} ${r.file}`.toLowerCase().includes(t)) : routes;
+  }, [routes, q]);
+  const shown = all ? matches : matches.slice(0, SHOWN);
+  const controls = routes.length > 20 && (
+    <div className="mb-4 flex flex-wrap items-center gap-3">
+      <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter by path, method or file"
+        aria-label="Filter the list" className="h-9 w-full rounded-md border border-line-strong bg-ink px-3 font-mono text-[0.8rem] text-chalk placeholder:text-faint sm:w-80" />
+      <span className="text-xs tabular-nums text-faint" aria-live="polite">{q ? `${matches.length} of ${routes.length} match` : routes.length >= MAX_ROUTES ? `the first ${MAX_ROUTES} found` : ""}</span>
+    </div>
+  );
+  const more = matches.length > shown.length && (
+    <button type="button" onClick={() => setAll(true)} className="mt-4 rounded-md border border-line-strong px-3 py-1.5 text-sm text-chalk transition-colors hover:bg-paper-2">
+      Show all {matches.length}
+    </button>
+  );
+  return { shown, controls, more, none: q && !matches.length ? <p className="text-sm text-muted">Nothing matches “{q}”.</p> : null };
+}
+
 /** Endpoints grouped under the file that declares them, so a path reads once per file instead of once per row. */
 function RouteTable({ routes }: { routes: Facts["routes"] }) {
+  const { shown, controls, more, none } = useFiltered(routes);
   const byFile = useMemo(() => {
     const m = new Map<string, Facts["routes"]>();
-    for (const r of routes) m.set(r.file, [...(m.get(r.file) ?? []), r]);
+    for (const r of shown) m.set(r.file, [...(m.get(r.file) ?? []), r]);
     return [...m.entries()];
-  }, [routes]);
+  }, [shown]);
   return (
+    <div>
+    {controls}{none}
     <div className="space-y-6">
       {byFile.map(([file, rs]) => (
         <section key={file}>
@@ -49,17 +82,22 @@ function RouteTable({ routes }: { routes: Facts["routes"] }) {
         </section>
       ))}
     </div>
+    {more}
+    </div>
   );
 }
 
 /** Pages: one file each, so a plain two-column list. */
 function PageTable({ routes }: { routes: Facts["routes"] }) {
+  const { shown, controls, more, none } = useFiltered(routes);
   return (
+    <div>
+    {controls}{none}
     <div className="overflow-x-auto">
       <table className="w-full text-sm">
         <thead><tr className="text-left text-xs text-faint"><th className="py-2 pr-4 font-normal">Address</th><th className="py-2 font-normal">File</th></tr></thead>
         <tbody className="divide-y divide-line">
-          {routes.map((r, i) => (
+          {shown.map((r, i) => (
             <tr key={i}>
               <td className="py-2 pr-4 font-mono text-[0.8rem] [overflow-wrap:anywhere]">{r.path}</td>
               <td className="py-2"><FileLink path={r.file} /></td>
@@ -67,6 +105,8 @@ function PageTable({ routes }: { routes: Facts["routes"] }) {
           ))}
         </tbody>
       </table>
+    </div>
+    {more}
     </div>
   );
 }
@@ -76,8 +116,8 @@ export function BackendTab({ facts }: { facts: Facts }) {
   return (
     <div className="space-y-6">
       <StackStrip facts={facts} cats={BACKEND_CATS} />
-      <Panel title={api.length ? `${api.length} ${api.length === 1 ? "endpoint" : "endpoints"} found in the code` : "Endpoints"} right={<SourceTag kind="code" />}>
-        {api.length ? <RouteTable routes={api.slice(0, 150)} /> : <Empty>No server routes were detected automatically. Blueprint reads Next.js, Express, Fastify, Hono, NestJS, FastAPI, Flask, Django, Go, Spring, ASP.NET Core, Rails, Laravel and Telegram bot commands. The AI explanation reads the code directly.</Empty>}
+      <Panel title={api.length ? `${api.length}${facts.routes.length >= MAX_ROUTES ? "+" : ""} ${api.length === 1 ? "endpoint" : "endpoints"} found in the code` : "Endpoints"} right={<SourceTag kind="code" />}>
+        {api.length ? <RouteTable routes={api} /> : <Empty>No server routes were detected automatically. Blueprint reads Next.js, Express, Fastify, Hono, NestJS, FastAPI, Flask, Django, Go, Spring, ASP.NET Core, Rails, Laravel and Telegram bot commands. The AI explanation reads the code directly.</Empty>}
       </Panel>
       {facts.env.length > 0 && (
         <Panel title="Environment variables" right={<SourceTag kind="code" />}>
@@ -152,7 +192,7 @@ export function FrontendTab({ facts }: { facts: Facts }) {
     <div className="space-y-6">
       <StackStrip facts={facts} cats={FRONTEND_CATS} />
       <Panel title={pages.length ? `${pages.length} ${pages.length === 1 ? "page" : "pages"} found in the code` : "Pages"} right={<SourceTag kind="code" />}>
-        {pages.length ? <PageTable routes={pages.slice(0, 150)} />
+        {pages.length ? <PageTable routes={pages} />
           : <Empty>{hasFrontend ? "No pages were detected. Blueprint reads Next.js, React Router, Vue Router, Angular, SvelteKit, Nuxt, Remix and TanStack Router; mobile apps and hand-made routing aren't covered. The AI explanation reads the components directly." : "This project doesn't appear to have a web frontend."}</Empty>}
       </Panel>
       <AiBlock section="frontend" intro="Explain how the UI is organised: screens, key components, state, how data is fetched, and how it's styled.">
@@ -185,6 +225,36 @@ export function FrontendTab({ facts }: { facts: Facts }) {
   );
 }
 
+const EMPTY_SCHEMA = "No schema files were recognised (supported: Prisma, SQL, Rails schema.rb, Django, SQLAlchemy/SQLModel, Mongoose, TypeORM, Drizzle, Sequelize, GORM, JPA, Entity Framework, Laravel migrations). The AI explanation can still describe the data from the code.";
+
+/** Every table with its fields; a filter by table or field name once there are more than 12. */
+function EntityList({ entities }: { entities: Facts["dataModel"]["entities"] }) {
+  const [q, setQ] = useState("");
+  const t = q.trim().toLowerCase();
+  const shown = t ? entities.filter((e) => e.name.toLowerCase().includes(t) || e.fields.some((f) => f.name.toLowerCase().includes(t))) : entities;
+  return (
+    <div className="mt-4">
+      {entities.length > 12 && (
+        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter by table or field" aria-label="Filter tables"
+          className="mb-4 h-9 w-full rounded-md border border-line-strong bg-ink px-3 font-mono text-[0.8rem] text-chalk placeholder:text-faint sm:w-80" />
+      )}
+      {t && !shown.length && <p className="text-sm text-muted">Nothing matches “{q}”.</p>}
+      <div className="grid gap-4 md:grid-cols-2">
+        {shown.map((e) => (
+          <div key={e.name} className="rounded-lg border border-line bg-ink/40 p-3">
+            <p className="font-medium">{e.name}</p>
+            <ul className="mt-2 space-y-0.5 font-mono text-[0.75rem]">
+              {e.fields.map((f) => (
+                <li key={f.name} className="flex gap-2"><span className={f.pk ? "text-amber" : f.fk ? "text-cyan" : ""}>{f.name}</span><span className="text-faint">{f.type}{f.pk ? " · PK" : ""}{f.fk ? ` → ${f.fk}` : ""}{f.unique ? " · unique" : ""}</span></li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function DataTab({ facts }: { facts: Facts }) {
   const dm = facts.dataModel;
   const code = useMemo(() => erDiagram(dm.entities, dm.relations), [dm]);
@@ -196,25 +266,14 @@ export function DataTab({ facts }: { facts: Facts }) {
         <div className="flex items-center justify-between"><h2 className="text-lg font-medium">Schema</h2><SourceTag kind="code" /></div>
         {dm.entities.length ? (
           <>
-            <Mermaid code={code} title={`Entity relationships · ${dm.entities.length} entities`} />
+            <Mermaid code={code} title={dm.entities.length > ER_MAX ? `Entity relationships · the ${ER_MAX} most connected of ${dm.entities.length} tables` : `Entity relationships · ${dm.entities.length} entities`} />
             <p className="text-xs text-faint">Read from {dm.sources.map((s, i) => <span key={s}>{i > 0 && ", "}<FileLink path={s} /></span>)}</p>
             <details className="rounded-xl border border-line bg-paper/70 p-4">
-              <summary className="cursor-pointer text-sm text-muted">Every field, entity by entity</summary>
-              <div className="mt-4 grid gap-4 md:grid-cols-2">
-                {dm.entities.map((e) => (
-                  <div key={e.name} className="rounded-lg border border-line bg-ink/40 p-3">
-                    <p className="font-medium">{e.name}</p>
-                    <ul className="mt-2 space-y-0.5 font-mono text-[0.75rem]">
-                      {e.fields.map((f) => (
-                        <li key={f.name} className="flex gap-2"><span className={f.pk ? "text-amber" : f.fk ? "text-cyan" : ""}>{f.name}</span><span className="text-faint">{f.type}{f.pk ? " · PK" : ""}{f.fk ? ` → ${f.fk}` : ""}{f.unique ? " · unique" : ""}</span></li>
-                      ))}
-                    </ul>
-                  </div>
-                ))}
-              </div>
+              <summary className="cursor-pointer text-sm text-muted">Every field, entity by entity ({dm.entities.length})</summary>
+              <EntityList entities={dm.entities} />
             </details>
           </>
-        ) : <Empty>No schema files were recognised (supported: Prisma, SQL, Django, SQLAlchemy/SQLModel, Mongoose). The AI explanation can still describe the data from the code.</Empty>}
+        ) : <Empty>{EMPTY_SCHEMA}</Empty>}
       </div>
       <AiBlock section="data" intro="Explain what data the app keeps and why, how it's stored, how a record moves through its life, and how schema changes are handled.">
         {(d) => {

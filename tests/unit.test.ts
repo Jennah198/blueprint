@@ -347,3 +347,23 @@ describe("choosing files in a big repo", () => {
     expect(share(/^tests\/|^\.github\//)).toBeLessThanOrEqual(12);
   });
 });
+
+describe("drawing a big schema", () => {
+  test("a schema too big to draw shows its most connected tables and only the relations between them", async () => {
+    const { ER_MAX, erDiagram, erPick } = await import("@/lib/diagrams");
+    const entities = Array.from({ length: 100 }, (_, i) => ({ name: `T${i}`, fields: [{ name: "id", type: "int", pk: true }] }));
+    // T90..T99 are the hubs: everything else points at them
+    const relations = entities.slice(0, 90).flatMap((e, i) => [{ from: e.name, to: `T${90 + (i % 10)}` }]);
+    relations.push({ from: "T1", to: "T2" });
+    const picked = erPick(entities, relations).map((e) => e.name);
+    expect(picked).toHaveLength(ER_MAX);
+    for (let i = 90; i < 100; i++) expect(picked).toContain(`T${i}`);
+    const code = erDiagram(entities, relations);
+    expect(code).not.toMatch(/\bT89\b/); // T89 has one relation, like many others, and the earlier ones win the tie
+    for (const line of code.split("\n").filter((l) => l.includes("--"))) {
+      const [a, , b] = line.trim().split(/\s+/);
+      expect(picked).toContain(a); expect(picked).toContain(b);
+    }
+    expect(erPick(entities.slice(0, 10), relations)).toHaveLength(10);
+  });
+});

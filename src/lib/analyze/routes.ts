@@ -1,4 +1,5 @@
 /** Finds the URLs an app serves, from file names (Next.js) and from route declarations in code. */
+import { MAX_ROUTES } from "./limits";
 import { aspnetRoutes, deviseModules, fileRouterPage, goEnclosing, goMounts, laravelRoutes, nestGlobalPrefix, nestRoutes, railsRoutes, spaRoutes, springContextPath, springRoutes } from "./routes-more";
 
 /** `path` is the full URL path where it could be worked out; `declared` is the path as written next to the handler. */
@@ -27,7 +28,7 @@ export function findRoutes(tree: string[], files: Record<string, string>): Route
   const add = (r: Route) => {
     // a page URL is listed once (a layout and its index page, or two files declaring "/", are the same page)
     const k = r.kind === "page" ? `PAGE ${r.path}` : `${r.method} ${r.path} ${r.file}`;
-    if (!seen.has(k) && out.length < 400) { seen.add(k); out.push(r); }
+    if (!seen.has(k) && out.length < MAX_ROUTES) { seen.add(k); out.push(r); }
   };
 
   // Remix and React Router 7 keep pages in app/routes/, named posts.$id.tsx

@@ -224,9 +224,14 @@ export function chooseFiles(tree: TreeEntry[]): string[] {
   // extensions/) at most 45%, so neither one big package nor a hundred small plugins crowd out the rest
   const quota = Math.max(12, Math.ceil(MAX_FILES * 0.3));
   const groupQuota = Math.max(20, Math.ceil(MAX_FILES * 0.45));
-  const perArea = new Map<string, number>(), perGroup = new Map<string, number>();
+  // and inside a plain top folder like Rails' app/, one subfolder (app/controllers) at most 25%, leaving room
+  // for app/models; a monorepo package (apps/web) is one app and is not split
+  const subQuota = Math.max(8, Math.ceil(MAX_FILES * 0.25));
+  const subOf = (p: string) => { const a = areaOf(p); const rest = p.slice(a.length + 1).split("/"); return rest.length > 1 ? `${a}/${rest[0]}` : a; };
+  const perArea = new Map<string, number>(), perGroup = new Map<string, number>(), perSub = new Map<string, number>();
   const count = (p: string) => {
     perArea.set(areaOf(p), (perArea.get(areaOf(p)) ?? 0) + 1);
+    perSub.set(subOf(p), (perSub.get(subOf(p)) ?? 0) + 1);
     const g = p.includes("/") ? p.split("/")[0] : "(root)";
     perGroup.set(g, (perGroup.get(g) ?? 0) + 1);
   };
@@ -235,7 +240,7 @@ export function chooseFiles(tree: TreeEntry[]): string[] {
     if (picked.length >= MAX_FILES) break;
     if (fileScore(e.path) < 0 && picked.length >= 40) break;
     const g = e.path.includes("/") ? e.path.split("/")[0] : "(root)";
-    if ((perArea.get(areaOf(e.path)) ?? 0) >= quota || (perGroup.get(g) ?? 0) >= groupQuota) continue;
+    if ((perArea.get(areaOf(e.path)) ?? 0) >= quota || (perGroup.get(g) ?? 0) >= groupQuota || (!areaOf(e.path).includes("/") && (perSub.get(subOf(e.path)) ?? 0) >= subQuota)) continue;
     if (take(e)) count(e.path);
   }
   for (const e of ranked) {

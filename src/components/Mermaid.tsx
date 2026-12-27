@@ -1,7 +1,7 @@
 "use client";
 
-import { useContext, useEffect, useId, useState } from "react";
-import { Check, Code2, Copy, Workflow } from "lucide-react";
+import { type CSSProperties, useContext, useEffect, useId, useState } from "react";
+import { Check, Code2, Copy, Maximize2, Minimize2, Workflow } from "lucide-react";
 import { useTheme } from "./Theme";
 import { btnQuiet, RepoContext, TitleBlock } from "./ui";
 
@@ -64,6 +64,10 @@ export function Mermaid({ code, title, source = "code" }: { code: string; title:
   const [error, setError] = useState(false);
   const [showCode, setShowCode] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [actual, setActual] = useState(false);
+  // a wide diagram (a big schema) is shrunk to fit; offer it at its real size, scrolled sideways
+  const width = Number(svg.match(/viewBox="[\d.-]+ [\d.-]+ ([\d.]+)/)?.[1] ?? 0);
+  const wide = width > 1150;
 
   useEffect(() => {
     let alive = true;
@@ -78,6 +82,12 @@ export function Mermaid({ code, title, source = "code" }: { code: string; title:
       <figcaption className="flex items-center justify-between gap-2 border-b border-line px-4 py-2">
         <span className="text-[13px] text-muted">{title}</span>
         <span className="flex gap-1">
+          {wide && !showCode && !error && (
+            <button onClick={() => setActual((v) => !v)} className={btnQuiet} aria-pressed={actual} title={actual ? "Fit the diagram to the page" : "Show the diagram at its real size and scroll sideways"}>
+              {actual ? <Minimize2 size={14} strokeWidth={1.5} aria-hidden /> : <Maximize2 size={14} strokeWidth={1.5} aria-hidden />}
+              {actual ? "Fit" : "Actual size"}
+            </button>
+          )}
           <button onClick={() => setShowCode((v) => !v)} className={btnQuiet}>
             {showCode ? <Workflow size={14} strokeWidth={1.5} aria-hidden /> : <Code2 size={14} strokeWidth={1.5} aria-hidden />}
             {showCode ? "Diagram" : "Mermaid"}
@@ -96,7 +106,7 @@ export function Mermaid({ code, title, source = "code" }: { code: string; title:
           </div>
         ) : svg ? (
           // The SVG was produced by Mermaid in strict mode (DOMPurify-sanitised) from cleaned labels.
-          <div className="diagram overflow-x-auto px-4 pb-4 pt-6" role="img" aria-label={title} dangerouslySetInnerHTML={{ __html: svg }} />
+          <div className={`diagram overflow-x-auto px-4 pb-4 pt-6${actual ? " diagram-actual" : ""}`} style={actual ? { "--diagram-w": `${width}px` } as CSSProperties : undefined} role="img" aria-label={title} dangerouslySetInnerHTML={{ __html: svg }} />
         ) : (
           <div className="h-48 p-4 text-xs text-faint">Drawing</div>
         )}

@@ -62,11 +62,24 @@ const CARD: Record<string, string> = {
   "one-to-one": "||--||", "one-to-many": "||--o{", "many-to-one": "}o--||", "many-to-many": "}o--o{",
 };
 
+/** How many tables an ER diagram draws; a bigger schema shows its most connected tables. */
+export const ER_MAX = 24;
+
+/** The tables a diagram draws: all of them when they fit, otherwise the ones with the most relations. */
+export function erPick(entities: DEntity[], relations: DRelation[]): DEntity[] {
+  if (entities.length <= ER_MAX) return entities;
+  const deg = new Map<string, number>();
+  for (const r of relations) for (const n of [r.from, r.to]) deg.set(n.toLowerCase(), (deg.get(n.toLowerCase()) ?? 0) + 1);
+  return entities.map((e, i) => ({ e, i, d: deg.get(e.name.toLowerCase()) ?? 0 }))
+    .sort((a, b) => b.d - a.d || a.i - b.i).slice(0, ER_MAX).sort((a, b) => a.i - b.i).map((x) => x.e);
+}
+
 export function erDiagram(entities: DEntity[], relations: DRelation[]): string {
+  const picked = erPick(entities, relations);
   const names = new Map<string, string>();
-  for (const e of entities.slice(0, 40)) names.set(e.name.toLowerCase(), word(e.name));
+  for (const e of picked) names.set(e.name.toLowerCase(), word(e.name));
   const lines = ["erDiagram"];
-  for (const e of entities.slice(0, 40)) {
+  for (const e of picked) {
     lines.push(`  ${word(e.name)} {`);
     for (const f of e.fields.slice(0, 14)) {
       const keys = [f.pk ? "PK" : "", f.fk ? "FK" : "", f.unique && !f.pk ? "UK" : ""].filter(Boolean).join(", ");
@@ -75,7 +88,9 @@ export function erDiagram(entities: DEntity[], relations: DRelation[]): string {
     if (e.fields.length > 14) lines.push(`    more ${word(`${e.fields.length - 14}_fields`)}`);
     lines.push("  }");
   }
-  for (const r of relations.slice(0, 60)) {
+  // only relations between drawn tables, or a big schema would pull every table back in
+  const drawn = entities.length > ER_MAX ? relations.filter((r) => names.has(r.from.toLowerCase()) && names.has(r.to.toLowerCase())) : relations;
+  for (const r of drawn.slice(0, 80)) {
     const a = names.get(r.from.toLowerCase()) ?? word(r.from);
     const b = names.get(r.to.toLowerCase()) ?? word(r.to);
     lines.push(`  ${a} ${CARD[r.cardinality ?? ""] ?? "}o--||"} ${b} : "${clean(r.label ?? "relates", 30).replace(/"/g, "'")}"`);
