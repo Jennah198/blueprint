@@ -7,14 +7,19 @@ import { getJson, setJson } from "../server/store";
  * Talking to language models.
  *
  * - "free": the site's own Groq key (GROQ_API_KEY), shared by all visitors within a daily allowance.
- * - "groq": the visitor's own Groq key.
- * - "anthropic": the visitor's own Anthropic key (Claude).
+ * - "groq", "gemini", "openai", "anthropic": the visitor's own key for that service.
+ *
+ * Groq, OpenAI and Google Gemini all speak the same "chat completions" protocol, so they share one
+ * code path below (each with its own address, options and error wording); Claude goes through
+ * Anthropic's SDK. Every address is fixed in this file, so a key can only ever be sent to the
+ * service it belongs to.
  *
  * A visitor's key is used for that one request and then dropped: it is never stored, cached or
  * logged, and error messages are scrubbed so the key can't be echoed back.
  */
 
-export type ProviderId = "free" | "groq" | "anthropic";
+export type ProviderId = "free" | "groq" | "gemini" | "openai" | "anthropic";
+export const OWN_KEY_PROVIDERS = ["groq", "gemini", "openai", "anthropic"] as const;
 export type Provider = { id: ProviderId; key: string; model: string };
 
 export const ANTHROPIC_MODELS = ["claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"] as const;
@@ -22,8 +27,13 @@ export const GROQ_MODELS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"] as cons
 
 /** How much repository text to send, in characters. Groq's free tier allows ~8k tokens a minute. */
 export function contextBudget(p: Provider): number {
-  return p.id === "anthropic" ? 160_000 : 14_000;
+  if (p.id === "anthropic") return 160_000;
+  if (p.id === "openai" || p.id === "gemini") return 60_000;
+  return 14_000;
 }
+
+/** The service's name as people know it, for messages. */
+export const SERVICE_NAME: Record<ProviderId, string> = { free: "the free AI", groq: "Groq", gemini: "Google Gemini", openai: "OpenAI", anthropic: "Anthropic" };
 
 /** "Please try again in 45m20.7s" → 2721 (seconds), or 0 when the text gives no wait. */
 export function resetSeconds(text: string): number {
@@ -65,7 +75,7 @@ const tooSlow = () => new LlmError("The AI took too long to answer. Please try a
 function scrub(text: string, key: string) {
   let out = String(text ?? "").slice(0, 300);
   if (key) out = out.split(key).join("[key]");
-  return out.replace(/\b(sk-ant-|gsk_|sk-)[A-Za-z0-9_-]{8,}/g, "[key]");
+  return out.replace(/\b(sk-ant-|gsk_|sk-)[A-Za-z0-9_-]{8,}/g, "[key]").replace(/\bAIza[0-9A-Za-z_-]{20,}/g, "[key]");
 }
 
 /** Pull the first JSON object out of a model reply (some models wrap it in prose or fences). */
@@ -81,68 +91,118 @@ export function extractJson(text: string): unknown {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function groq<T>(p: Provider, system: string, messages: ChatMessage[], schema: z.ZodType<T>, maxTokens: number, deadline: number): Promise<T> {
-  const body = (tokens: number) => JSON.stringify({
-    model: p.model,
-    messages: [{ role: "system", content: system }, ...messages],
-    response_format: { type: "json_object" },
-    reasoning_effort: "low",
-    max_completion_tokens: tokens,
-    temperature: 0.2, // low: explanations should be faithful, not creative
-  });
+type Service = {
+  url: string;
+  headers: (key: string) => Record<string, string>;
+  /** The request body. Options in `optional` are dropped and the request retried if the model rejects them. */
+  body: (model: string, messages: unknown[], tokens: number) => Record<string, unknown>;
+  optional: string[];
+};
+
+const SERVICES: Record<"groq" | "openai" | "gemini", Service> = {
+  groq: {
+    url: "https://api.groq.com/openai/v1/chat/completions",
+    headers: (key) => ({ Authorization: `Bearer ${key}` }),
+    body: (model, messages, tokens) => ({
+      model, messages, response_format: { type: "json_object" }, reasoning_effort: "low", max_completion_tokens: tokens,
+      temperature: 0.2, // low: explanations should be faithful, not creative
+    }),
+    optional: ["reasoning_effort", "temperature"],
+  },
+  openai: {
+    url: "https://api.openai.com/v1/chat/completions",
+    headers: (key) => ({ Authorization: `Bearer ${key}` }),
+    // Reasoning models spend part of the budget thinking, and they don't accept a temperature.
+    body: (model, messages, tokens) => ({ model, messages, response_format: { type: "json_object" }, reasoning_effort: "low", max_completion_tokens: Math.max(tokens * 4, 8000) }),
+    optional: ["reasoning_effort", "response_format"],
+  },
+  gemini: {
+    url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+    headers: (key) => ({ Authorization: `Bearer ${key}` }),
+    body: (model, messages, tokens) => ({ model, messages, response_format: { type: "json_object" }, reasoning_effort: "low", max_tokens: Math.max(tokens * 4, 8000) }),
+    optional: ["reasoning_effort", "response_format"],
+  },
+};
+
+/** Which optional setting a "bad request" reply complains about, if any. */
+function rejectedOption(text: string, optional: string[]): string | null {
+  return optional.find((o) => text.includes(o) || (o === "reasoning_effort" && /reasoning|thinking/i.test(text)) || (o === "temperature" && /temperature/i.test(text))) ?? null;
+}
+
+async function compat<T>(p: Provider, system: string, messages: ChatMessage[], schema: z.ZodType<T>, maxTokens: number, deadline: number): Promise<T> {
+  const svc = SERVICES[p.id === "free" ? "groq" : (p.id as "groq" | "openai" | "gemini")];
+  const name = SERVICE_NAME[p.id === "free" ? "groq" : p.id];
+  const free = p.id === "free";
+  const dropped = new Set<string>();
+  const body = (tokens: number) => {
+    const b = svc.body(p.model, [{ role: "system", content: system }, ...messages], tokens);
+    for (const o of dropped) delete b[o];
+    return JSON.stringify(b);
+  };
   let tokens = maxTokens;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < 4; attempt++) {
     const left = deadline - Date.now();
     if (left < 5_000) throw tooSlow();
     let res: Response;
     try {
-      res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      res = await fetch(svc.url, {
         method: "POST",
-        headers: { Authorization: `Bearer ${p.key}`, "Content-Type": "application/json" },
-        body: body(tokens), cache: "no-store", signal: AbortSignal.timeout(Math.min(50_000, left)),
+        headers: { ...svc.headers(p.key), "Content-Type": "application/json" },
+        body: body(tokens), cache: "no-store", signal: AbortSignal.timeout(Math.min(free ? 50_000 : 120_000, left)),
       });
     } catch (e) {
-      if ((e as Error)?.name === "TimeoutError" && deadline - Date.now() < 5_000) throw tooSlow();
-      throw new LlmError("Couldn't reach the AI provider. Please try again.", 502);
+      if ((e as Error)?.name === "TimeoutError") throw tooSlow();
+      throw new LlmError(`Couldn't reach ${free ? "the AI provider" : name}. Please try again.`, 502);
     }
-    if (res.status === 429) {
+    if (res.status === 429 || res.status === 402) {
       const why = await res.text().catch(() => "");
-      if (/per day|\b(TPD|RPD)\b/.test(why)) {
+      if (res.status === 402 || /insufficient_quota|billing|credit|exceeded your current quota/i.test(why)) {
+        throw new LlmError(`Your ${name} account has no credit left for the API. Add billing on ${name}'s site, or use another key.`, 402, "quota");
+      }
+      if (/per day|per_day|PerDay|\b(TPD|RPD)\b/i.test(why)) {
         // the day's allowance is used up: waiting a few seconds won't help, so say when it comes back
         const when = resetIn(why);
-        const err = new LlmError(p.id === "free"
-          ? `The free AI has used up today's allowance${when ? `. It comes back ${when}` : ""}. You can add your own free Groq key in Settings to keep going.`
-          : `Your Groq key has used up today's allowance${when ? `. It comes back ${when}` : ""}.`, 429, "quota");
+        const err = new LlmError(free
+          ? `The free AI has used up today's allowance${when ? `. It comes back ${when}` : ""}. You can add your own key in Settings to keep going.`
+          : `Your ${name} key has used up today's allowance${when ? `. It comes back ${when}` : ""}.`, 429, "quota");
         err.retryAfter = resetSeconds(why);
         throw err;
       }
       const wait = Number(res.headers.get("retry-after")) || 8;
       if (wait <= 20 && attempt < 2 && Date.now() + wait * 1000 < deadline - 10_000) { await sleep(wait * 1000 + 300); continue; }
-      throw new LlmError(p.id === "free"
-        ? "The free AI allowance is busy right now. Try again in a minute, or add your own free Groq key in Settings."
-        : "Your Groq key is rate-limited right now. Wait a minute and try again.", 429, "busy");
+      throw new LlmError(free
+        ? "The free AI allowance is busy right now. Try again in a minute, or add your own key in Settings."
+        : `Your ${name} key is rate-limited right now. Wait a minute and try again.`, 429, "busy");
     }
     if (res.status === 401 || res.status === 403) {
-      throw new LlmError(p.id === "free" ? "The site's AI key isn't working. Add your own key in Settings." : "That Groq key was rejected. Check it in Settings.", 401, "auth");
+      throw new LlmError(free ? "The site's AI key isn't working. Add your own key in Settings." : `That ${name} key was rejected. Check it in Settings.`, 401, "auth");
     }
     const text = await res.text();
     if (!res.ok) {
-      // Groq returns 400 json_validate_failed when the model's JSON was malformed: worth one retry
-      if (res.status === 400 && /json_validate_failed|failed_generation/.test(text) && attempt < 1) continue;
-      throw new LlmError(`The AI provider returned an error (${res.status}): ${scrub(text, p.key)}`, 502);
+      if (res.status === 400) {
+        // a model that doesn't take one of the optional settings: drop it and ask again
+        const opt = rejectedOption(text, svc.optional.filter((o) => !dropped.has(o)));
+        if (opt) { dropped.add(opt); continue; }
+        // Groq returns 400 json_validate_failed when the model's JSON was malformed: worth one retry
+        if (/json_validate_failed|failed_generation/.test(text) && attempt < 1) continue;
+      }
+      if (res.status === 404 || /model[^.]{0,40}(not found|does not exist|not supported)/i.test(text)) {
+        throw new LlmError(`${name} doesn't offer the model "${p.model}" to this key. Open Settings and press Check key to see which ones it can use.`, 400);
+      }
+      throw new LlmError(`${free ? "The AI provider" : name} returned an error (${res.status}): ${scrub(text, p.key)}`, 502);
     }
     let content = "";
     try {
-      const j = JSON.parse(text) as { choices?: { message?: { content?: string }; finish_reason?: string }[] };
+      const j = JSON.parse(text) as { choices?: { message?: { content?: string | null }; finish_reason?: string }[] };
       content = j.choices?.[0]?.message?.content ?? "";
       // cut off mid-answer: retrying with the same limit would just be cut off again
-      if (j.choices?.[0]?.finish_reason === "length" && attempt < 1) { tokens = Math.round(tokens * 1.6); continue; }
+      if (j.choices?.[0]?.finish_reason === "length" && attempt < 2) { tokens = Math.round(tokens * 1.6); continue; }
     } catch {
-      throw new LlmError("Unexpected reply from the AI provider.", 502);
+      throw new LlmError(`Unexpected reply from ${free ? "the AI provider" : name}.`, 502);
     }
     const parsed = schema.safeParse(extractJson(content));
     if (parsed.success) return parsed.data;
-    if (attempt < 1) continue;
+    if (attempt < 2) continue;
     throw new LlmError("The AI answered in a format Blueprint couldn't read. Please try again.", 502, "bad_output");
   }
   throw new LlmError("The AI provider is busy. Please try again.", 429, "busy");
@@ -230,7 +290,7 @@ async function freeComplete<T>(p: Provider, system: string, messages: ChatMessag
   let last: unknown;
   for (const model of models) {
     try {
-      return await groq({ ...p, model }, system, messages, schema, maxTokens, deadline);
+      return await compat({ ...p, model }, system, messages, schema, maxTokens, deadline);
     } catch (e) {
       last = e;
       if (!(e instanceof LlmError) || (e.code !== "quota" && e.code !== "busy")) throw e;
@@ -248,7 +308,7 @@ export async function complete<T>(p: Provider, system: string, messages: ChatMes
   const deadline = opts.deadline ?? Date.now() + AI_DEADLINE_MS;
   try {
     if (p.id === "free") return await freeComplete(p, system, messages, schema, maxTokens, deadline);
-    return await (p.id === "anthropic" ? anthropic(p, system, messages, schema, maxTokens, deadline, opts.fetchImpl) : groq(p, system, messages, schema, maxTokens, deadline));
+    return await (p.id === "anthropic" ? anthropic(p, system, messages, schema, maxTokens, deadline, opts.fetchImpl) : compat(p, system, messages, schema, maxTokens, deadline));
   } catch (e) {
     if (e instanceof LlmError) e.site = p.id === "free";
     throw e;

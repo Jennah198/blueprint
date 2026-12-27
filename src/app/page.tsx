@@ -123,8 +123,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
           <h2 className="text-xl font-medium">Free to use</h2>
           <p className="mt-3 leading-7 text-muted">
             The automatic analysis is always free. AI explanations use a shared daily allowance and are saved per commit, so
-            popular repos cost nothing to read. For more, add your own free Groq key or an Anthropic key in settings; it stays in
-            your browser. <Link href="/about" className="text-chalk underline decoration-line-strong underline-offset-4 hover:decoration-chalk">How keys are handled</Link>
+            popular repos cost nothing to read. For more, add your own key in settings: Groq and Gemini keys are free, OpenAI and
+            Claude keys are paid. It stays in your browser. <Link href="/about" className="text-chalk underline decoration-line-strong underline-offset-4 hover:decoration-chalk">How keys are handled</Link>
           </p>
         </div>
       </section>

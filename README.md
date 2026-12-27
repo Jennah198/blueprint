@@ -50,14 +50,19 @@ Browser ──► Next.js (App Router) ──► GitHub API + raw.githubusercont
                ├─ static analysis (src/lib/analyze): manifests → stack, routes, schema, env, security, architecture graph
                ├─ diagrams (src/lib/diagrams.ts): Mermaid generated from that data, labels sanitised
                └─ AI (src/lib/llm): one section at a time, facts + relevant files only
-                     ├─ free allowance: Groq (gpt-oss-120b) with the site's key
-                     └─ bring your own key: Groq or Anthropic (Claude Opus 5.6 / Sonnet 5.6 / Haiku 5.5)
+                     ├─ free allowance: Groq (gpt-oss-120b, then gpt-oss-20b) with the site's key
+                     └─ bring your own key: Groq, Google Gemini, OpenAI or Anthropic (Claude)
 ```
 
 * **Facts first, AI second.** The analysis is deterministic, so it's fast, free and unlimited. AI only explains.
-* **Budget-aware.** Groq's free tier allows about 100 requests a day, so each section runs only when asked, sees a focused
-  context (around 14k characters), and the result is cached per commit SHA for 14 days. Popular repos cost nothing after the
-  first visitor. Anthropic keys get a much larger context.
+* **Budget-aware.** Groq's free tier gives each model 200,000 tokens a day and 8,000 a minute (one explanation uses about
+  7,000), so each section runs only when asked, sees a focused context (around 14k characters), and the result is cached per
+  commit SHA for 14 days. Popular repos cost nothing after the first visitor. When the main model runs out, the free allowance
+  moves to the second one, and a used-up day is remembered until Groq says it comes back. OpenAI and Gemini keys get 60k
+  characters of context, Anthropic keys 160k.
+* **Any key, no model names to type.** "Check key" asks the service which models the key can use and picks a recommended one,
+  so retired model names never break the site. Signed-in visitors get their own free allowance instead of sharing one per
+  network.
 * **Dense context.** Long code files are sent as an outline (imports, functions, classes, routes, models, decorators, as
   exact lines with line numbers) followed by the start of the body, so a route defined on line 400 still reaches the model.
   Each section picks files by what kind of code they are (a React `routes/` folder isn't the backend) and prefers the files
@@ -105,8 +110,9 @@ Blueprint takes untrusted input from two directions: visitors and repository con
 **Visitors' API keys**
 * Kept in the browser (sessionStorage by default, localStorage only if the visitor opts in).
 * Sent in a header per request and passed straight to the provider. Never stored, cached or logged, and scrubbed from errors.
-* Key format and model are validated against an allow-list. The Anthropic base URL is pinned so an environment variable can't
-  redirect keys elsewhere.
+* Key shape is checked on both sides (`src/lib/keys.ts`) and model names against a safe pattern. Every service address is
+  fixed in code (`api.groq.com`, `api.openai.com`, `generativelanguage.googleapis.com`, `api.anthropic.com`), so a key can only
+  reach its own service. Key checks are capped per network, so the site can't be used to test stolen keys in bulk.
 
 **AI output and prompt injection**
 * Repository text is fenced in `<repository>` tags and the model is told it's data, never instructions. Any
@@ -184,7 +190,7 @@ src/
   lib/github.ts   safe GitHub fetching and file selection
   lib/analyze/    catalog, manifests, routes, schema, security, architecture
   lib/diagrams.ts Mermaid generation with sanitised labels
-  lib/llm/        providers (Groq, Anthropic), section schemas, context building, chat
+  lib/llm/        providers (Groq, Gemini, OpenAI, Anthropic), model lists, section schemas, context building, chat
   lib/server/     store (memory / Upstash), guards and rate limits, repo cache
 tests/            vitest unit and live tests
 ```

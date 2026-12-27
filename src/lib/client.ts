@@ -2,7 +2,8 @@
 
 /** Browser-side helpers: settings storage and calling Blueprint's own API. */
 
-export type ProviderChoice = "free" | "groq" | "anthropic";
+export type ProviderChoice = "free" | "groq" | "gemini" | "openai" | "anthropic";
+const CHOICES: ProviderChoice[] = ["free", "groq", "gemini", "openai", "anthropic"];
 export type Settings = { provider: ProviderChoice; key: string; model: string; remember: boolean };
 
 export const DEFAULT_SETTINGS: Settings = { provider: "free", key: "", model: "", remember: false };
@@ -14,7 +15,7 @@ export function loadSettings(): Settings {
     const raw = window.localStorage.getItem(STORE_KEY) ?? window.sessionStorage.getItem(STORE_KEY);
     if (!raw) return DEFAULT_SETTINGS;
     const s = JSON.parse(raw) as Partial<Settings>;
-    const provider: ProviderChoice = s.provider === "groq" || s.provider === "anthropic" ? s.provider : "free";
+    const provider: ProviderChoice = CHOICES.includes(s.provider as ProviderChoice) ? (s.provider as ProviderChoice) : "free";
     return { provider, key: typeof s.key === "string" ? s.key : "", model: typeof s.model === "string" ? s.model : "", remember: !!s.remember };
   } catch {
     return DEFAULT_SETTINGS;
@@ -107,6 +108,19 @@ export function progressText(p: Progress | null): string {
   if (p.stage === "waiting") return "Someone else just asked for this. Waiting for their answer";
   if (p.stage === "writing") return "Writing";
   return "Checking the answer against the code";
+}
+
+/** Asks the server whether a key works and which models it can use (the key goes only to its own service). */
+export async function checkKey(provider: Exclude<ProviderChoice, "free">, key: string): Promise<{ models: string[]; recommended: string }> {
+  let res: Response;
+  try {
+    res = await fetch("/api/keycheck", { method: "POST", headers: { "x-llm-provider": provider, "x-llm-key": key.trim() } });
+  } catch {
+    throw new ApiError("Couldn't reach Blueprint. Check your connection and try again.", 0);
+  }
+  const data = (await res.json().catch(() => ({}))) as { models?: string[]; recommended?: string; error?: string; code?: string };
+  if (!res.ok || !data.models) throw new ApiError(data.error ?? `Check failed (${res.status}).`, res.status, data.code);
+  return { models: data.models, recommended: data.recommended ?? data.models[0] };
 }
 
 export function githubFile(owner: string, repo: string, sha: string, path: string) {

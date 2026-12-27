@@ -1,5 +1,6 @@
 import "server-only";
-import { ANTHROPIC_MODELS, GROQ_MODELS, type Provider } from "../llm/providers";
+import { ANTHROPIC_MODELS, GROQ_MODELS, OWN_KEY_PROVIDERS, SERVICE_NAME, type Provider } from "../llm/providers";
+import { detectProvider, KEY_HINT, keyLooksRight, MODEL_SHAPE, type KeyProvider } from "../keys";
 import { after } from "next/server";
 import { recordError, worthLogging } from "./errors";
 import { createHash } from "node:crypto";
@@ -116,17 +117,24 @@ export async function spendAi(p: Provider, who: Visitor): Promise<() => Promise<
   return refund;
 }
 
-export function providerFrom(req: Request): Provider {
+export function providerFrom(req: Request, opts: { requireModel?: boolean } = {}): Provider {
   const id = req.headers.get("x-llm-provider") ?? "free";
   const key = (req.headers.get("x-llm-key") ?? "").trim();
   const model = (req.headers.get("x-llm-model") ?? "").trim();
-  if (id === "anthropic") {
-    if (!/^sk-ant-[A-Za-z0-9_-]{20,300}$/.test(key)) throw new HttpError("That doesn't look like an Anthropic API key (it should start with sk-ant-).", 400);
-    return { id, key, model: (ANTHROPIC_MODELS as readonly string[]).includes(model) ? model : ANTHROPIC_MODELS[0] };
-  }
-  if (id === "groq") {
-    if (!/^gsk_[A-Za-z0-9]{20,200}$/.test(key)) throw new HttpError("That doesn't look like a Groq API key (it should start with gsk_).", 400);
-    return { id, key, model: (GROQ_MODELS as readonly string[]).includes(model) ? model : GROQ_MODELS[0] };
+  if ((OWN_KEY_PROVIDERS as readonly string[]).includes(id)) {
+    const pid = id as KeyProvider;
+    if (!keyLooksRight(pid, key)) {
+      const other = detectProvider(key);
+      throw new HttpError(other && other !== pid
+        ? `That looks like ${other === "gemini" ? "a Gemini" : other === "openai" ? "an OpenAI" : other === "anthropic" ? "an Anthropic" : "a Groq"} key. Choose that service in Settings.`
+        : `That doesn't look like ${pid === "openai" || pid === "anthropic" ? "an" : "a"} ${SERVICE_NAME[pid]} key (${KEY_HINT[pid]}).`, 400, "auth");
+    }
+    if (model && !MODEL_SHAPE.test(model)) throw new HttpError("That model name isn't valid.", 400);
+    if (pid === "anthropic") return { id: pid, key, model: (ANTHROPIC_MODELS as readonly string[]).includes(model) ? model : ANTHROPIC_MODELS[0] };
+    if (pid === "groq") return { id: pid, key, model: model || GROQ_MODELS[0] };
+    // OpenAI and Gemini rename their models often, so the settings panel asks the service for the list
+    if (!model && opts.requireModel !== false) throw new HttpError(`Choose a ${SERVICE_NAME[pid]} model in Settings (press Check key to see the ones your key can use).`, 400, "auth");
+    return { id: pid, key, model };
   }
   const siteKey = process.env.GROQ_API_KEY;
   if (!siteKey) throw new HttpError("This site has no free AI key configured. Add your own key in Settings.", 503, "quota");

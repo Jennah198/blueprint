@@ -56,7 +56,7 @@ async function explain(req: Request, at: { where: string }, send: OnStage) {
     let facts = await loadFacts(owner, repo, onFetch, session);
     let files: Record<string, string> = {};
     const loadFiles = async () => { const r = await loadRepo(owner, repo, { onFetch, session }); facts = r.facts; files = r.files; };
-    const by = provider.id === "anthropic" ? provider.model : `groq:${provider.model}`;
+    const by = provider.id === "anthropic" ? provider.model : `${provider.id === "free" ? "groq" : provider.id}:${provider.model}`;
 
     const write = async (): Promise<Entry> => {
       const refund = await spendAi(provider, who);
@@ -80,8 +80,10 @@ async function explain(req: Request, at: { where: string }, send: OnStage) {
 
     const keyFor = (sha: string) => `ai:${PROMPT_VERSION}:${owner}/${repo}@${sha}:${section}`.toLowerCase();
     const base = keyFor(facts.repo.sha);
-    const tier = provider.id === "anthropic" ? "claude" : "groq";
-    const readTiers = tier === "claude" ? ["claude"] : ["claude", "groq"];
+    // One saved answer per service. Free-allowance and Groq visitors read the best one anyone has paid
+    // for; a visitor using their own paid key gets an answer from the service they chose.
+    const tier = ({ anthropic: "claude", openai: "gpt", gemini: "gemini", groq: "groq", free: "groq" } as const)[provider.id];
+    const readTiers: string[] = tier === "groq" ? ["claude", "gpt", "gemini", "groq"] : [tier];
     const cached = async () => {
       for (const t of readTiers) { const hit = await getJson<Entry>(`${base}:${t}`); if (hit) return hit; }
       return null;

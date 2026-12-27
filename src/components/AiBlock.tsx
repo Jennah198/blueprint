@@ -90,7 +90,7 @@ export function AiBlock<K extends SectionId>({ section, auto = false, intro, chi
           <span className="flex items-center gap-1 text-xs text-faint">
             <span>
               {result.remembered ? `Saved in this browser, ${when(result.at)}` : result.cached ? "Saved explanation" : "Just written"}
-              {" · "}{result.by.replace(/^groq:openai\//, "")}
+              {" · "}{result.by.replace(/^(groq|openai|gemini):(openai\/)?/, "")}
             </span>
             {(stale || result.remembered) && aiAllowed && (
               <button onClick={() => run(true)} disabled={loading} className={btnQuiet}>
