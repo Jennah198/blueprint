@@ -189,6 +189,144 @@
         "ask": "How are passwords stored?",
         "askSource": "src/models/user.model.js"
       }
+    },
+    {
+      "repo": "gothinkster/spring-boot-realworld-example-app",
+      "kind": "Spring Boot with MyBatis; routes split between a class @RequestMapping and method mappings, some with method = POST via a static import; tables only in Flyway SQL",
+      "stack": [
+        "Spring Boot",
+        "MyBatis",
+        "Spring Security",
+        "SQLite"
+      ],
+      "routes": [
+        "POST /users/login",
+        "GET /articles/feed",
+        "DELETE /articles/{slug}/comments/{id}",
+        "PUT /user",
+        "GET /tags"
+      ],
+      "entities": [
+        "users",
+        "articles",
+        "article_favorites",
+        "follows",
+        "tags",
+        "article_tags",
+        "comments"
+      ],
+      "ai": {
+        "mustNotSay": [
+          "Express",
+          "Django",
+          "Prisma",
+          "Hibernate"
+        ],
+        "ask": "Which requests need a signed-in user?",
+        "askSource": "src/main/java/io/spring/api/security/WebSecurityConfig.java"
+      }
+    },
+    {
+      "repo": "gothinkster/rails-realworld-example-app",
+      "kind": "Rails API: scope :api, nested resources with param:, only/except, on: :collection and devise_for with a renamed sign_in path",
+      "stack": [
+        "Ruby on Rails",
+        "SQLite"
+      ],
+      "routes": [
+        "POST /api/users/login",
+        "GET /api/articles/feed",
+        "DELETE /api/articles/:article_slug/comments/:id",
+        "GET /api/profiles/:username",
+        "PUT /api/user"
+      ],
+      "entities": [
+        "articles",
+        "comments",
+        "favorites",
+        "follows",
+        "taggings",
+        "tags",
+        "users"
+      ],
+      "ai": {
+        "mustNotSay": [
+          "Express",
+          "Django",
+          "Prisma",
+          "PostgreSQL"
+        ],
+        "ask": "How does a user log in?",
+        "askSource": "app/controllers/sessions_controller.rb"
+      }
+    },
+    {
+      "repo": "gothinkster/laravel-realworld-example-app",
+      "kind": "Laravel: routes/api.php under /api, Route::group, Route::match and Route::resource with only/except; tables only in migrations",
+      "stack": [
+        "Laravel",
+        "JSON Web Tokens"
+      ],
+      "routes": [
+        "POST /api/users/login",
+        "GET /api/articles/feed",
+        "DELETE /api/articles/{article}/comments/{comment}",
+        "PATCH /api/user",
+        "GET /api/articles/{article}"
+      ],
+      "entities": [
+        "users",
+        "articles",
+        "comments",
+        "tags",
+        "article_tag",
+        "favorites",
+        "follows"
+      ],
+      "ai": {
+        "mustNotSay": [
+          "Express",
+          "Django",
+          "Prisma"
+        ],
+        "ask": "How does a user log in?",
+        "askSource": "app/Http/Controllers/Api/AuthController.php"
+      }
+    },
+    {
+      "repo": "realworld-apps/aspnetcore-realworld-example-app",
+      "kind": "ASP.NET Core with Entity Framework: [Route] controllers (one without a base class), entities from DbSet<T> in the DbContext",
+      "stack": [
+        "ASP.NET Core",
+        "Entity Framework Core",
+        "SQLite"
+      ],
+      "routes": [
+        "POST /users/login",
+        "GET /articles/feed",
+        "DELETE /articles/{slug}/comments/{id}",
+        "PUT /user",
+        "GET /tags"
+      ],
+      "entities": [
+        "Article",
+        "Comment",
+        "Person",
+        "Tag",
+        "ArticleTag",
+        "ArticleFavorite",
+        "FollowedPeople"
+      ],
+      "ai": {
+        "mustNotSay": [
+          "Express",
+          "Django",
+          "Prisma",
+          "Spring"
+        ],
+        "ask": "How are passwords stored?",
+        "askSource": "src/Conduit/Infrastructure/Security/PasswordHasher.cs"
+      }
     }
   ]
 }

@@ -2,7 +2,7 @@ import { parse as parseToml } from "smol-toml";
 import { parse as parseYaml } from "yaml";
 import { normaliseDep } from "./catalog";
 
-export type Ecosystem = "npm" | "py" | "go" | "rust" | "ruby" | "php" | "dart" | "java";
+export type Ecosystem = "npm" | "py" | "go" | "rust" | "ruby" | "php" | "dart" | "java" | "dotnet";
 
 export type Manifest = {
   path: string;
@@ -88,11 +88,29 @@ export function parseManifest(path: string, text: string): Manifest | null {
       return { path, ecosystem: "dart", name: typeof y.name === "string" ? y.name : undefined, deps: keys(y.dependencies), devDeps: keys(y.dev_dependencies), scripts: {} };
     }
     if (name === "pom.xml" || /^build\.gradle(\.kts)?$/.test(name)) {
-      const deps = [...text.matchAll(/(spring-boot[\w-]*|hibernate[\w-]*|junit[\w-]*|postgresql|mysql-connector[\w-]*)/gi)].map((m) => {
+      const deps = [...text.matchAll(/(spring-boot[\w-]*|spring-security[\w-]*|hibernate[\w-]*|junit[\w-]*|postgresql|mysql-connector[\w-]*|sqlite-jdbc|mybatis[\w-]*|jjwt[\w-]*|java-jwt|flyway[\w-]*|liquibase[\w-]*|h2database|mongodb[\w-]*|graphql[\w-]*|lombok)/gi)].map((m) => {
         const d = m[1].toLowerCase();
-        return d.startsWith("spring-boot") ? "spring-boot" : d;
+        if (d.startsWith("spring-boot-starter-security") || d.startsWith("spring-security")) return "spring-security";
+        if (d.startsWith("spring-boot-starter-data-jpa") || d.startsWith("hibernate")) return "jpa";
+        if (d.startsWith("spring-boot")) return "spring-boot";
+        if (d.startsWith("mybatis")) return "mybatis";
+        if (d.startsWith("jjwt") || d === "java-jwt") return "jjwt";
+        if (d.startsWith("flyway") || d.startsWith("liquibase")) return "flyway";
+        if (d.startsWith("mysql-connector")) return "mysql-connector";
+        if (d.startsWith("graphql")) return "graphql-java";
+        if (d.startsWith("mongodb")) return "mongodb-driver";
+        return d;
       });
+      // spring-boot-starter-data-jpa also counts as Spring Boot
+      if (deps.includes("jpa") && /spring-boot/i.test(text)) deps.push("spring-boot");
       return { path, ecosystem: "java", deps: [...new Set(deps)], devDeps: [], scripts: {} };
+    }
+    if (name.endsWith(".csproj")) {
+      // <Project Sdk="Microsoft.NET.Sdk.Web"> is an ASP.NET Core app; packages are PackageReference items
+      const deps = [...text.matchAll(/<PackageReference\s+Include="([^"]+)"/g)].map((m) => m[1].toLowerCase());
+      if (/Sdk="Microsoft\.NET\.Sdk\.Web"/.test(text)) deps.push("aspnetcore");
+      const test = deps.some((d) => /^(xunit|nunit|mstest|microsoft\.net\.test\.sdk)/.test(d));
+      return { path, ecosystem: "dotnet", deps: test ? [] : [...new Set(deps)], devDeps: test ? deps : [], scripts: {} };
     }
   } catch {
     return null; // a malformed manifest is reported as "not understood", never crashes the analysis

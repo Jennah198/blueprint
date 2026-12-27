@@ -15,9 +15,9 @@ Built for curious people who want to understand a codebase, and for anyone who h
 |---|---|---|
 | Overview | Stack grouped by category, each with a plain explanation · languages · key files | What it is, the problem, how it works, why this stack, concepts, where to start reading |
 | Architecture | System diagram · folder map · Docker Compose services | Architectural style, components, a request traced as a sequence diagram, trade-offs |
-| Backend | Every detected route/endpoint · environment variables (secrets flagged) | Layers, what endpoints do, important logic, error handling, how to extend |
+| Backend | Every detected route/endpoint (Next.js, Express and friends, FastAPI, Flask, Django, Go, Spring, ASP.NET Core, Rails, Laravel) · environment variables (secrets flagged) | Layers, what endpoints do, important logic, error handling, how to extend |
 | Frontend | Page routes | Screens, components, state, data fetching, styling |
-| Data | Entity-relationship diagram from Prisma, SQL, Django, SQLAlchemy/SQLModel or Mongoose | What each entity is for, record lifecycle, migrations |
+| Data | Entity-relationship diagram from Prisma, SQL, Django, SQLAlchemy/SQLModel, Mongoose, JPA, Entity Framework, Rails schema.rb or Laravel migrations | What each entity is for, record lifecycle, migrations |
 | Security | Checks for leaked secrets (masked), committed `.env` files, wildcard CORS, debug mode, string-built SQL, `eval`, hard-coded secret fallbacks, weak hashing… each with a short lesson | A security review with ranked risks, fixes and lessons |
 | Decisions | Commit history | Key decisions as lightweight ADRs: why, alternatives, trade-off, evidence |
 | Ask & re-derive | | Ask anything (answers cite files) · re-derive the design by answering a tutor's questions |
@@ -155,9 +155,9 @@ Open http://localhost:3000. Without `GROQ_API_KEY`, the analysis still works and
 
 ### Test set against real repos
 
-`evals/` holds seven well-known public repos (FastAPI, Flask, Express + Prisma, Express + Mongoose, Next.js, Go + Gin,
-Django) with answers checked by hand. `npm run eval` checks the analyzer against them (57 of 57 known facts today, up
-from 41 before router prefixes, Go groups and the schema fixes); `npm run eval:ai` also scores AI answers. See
+`evals/` holds eleven well-known public repos (FastAPI, Flask, Express + Prisma, Express + Mongoose, Next.js, Go + Gin,
+Django, and the Spring Boot, Rails, Laravel and ASP.NET Core versions of the RealWorld app) with answers checked by hand.
+`npm run eval` checks the analyzer against them (116 of 116 known facts today); `npm run eval:ai` also scores AI answers. See
 [evals/README.md](evals/README.md).
 
 ### Tests
@@ -179,7 +179,7 @@ needed). To stop Vercel from promoting a deploy whose checks fail, turn on Deplo
    * `GITHUB_TOKEN`: a **fine-grained** token with *Public repositories (read-only)* access only
    * Optional, recommended for a public site: add an Upstash Redis integration (it sets `KV_REST_API_URL` /
      `KV_REST_API_TOKEN`), so caches and rate limits are shared across instances
-3. Deploy. AI routes allow up to 120 seconds (`maxDuration`).
+3. Deploy. AI routes allow up to 300 seconds (`maxDuration`), which needs Vercel Fluid compute (the default for new projects).
 
 Rate limits use the client IP from `x-forwarded-for`, which Vercel sets. On other hosts, make sure a trusted proxy sets it.
 

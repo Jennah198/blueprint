@@ -117,7 +117,7 @@ export function fileScore(path: string): number {
   const depth = p.split("/").length - 1;
   let s = 0;
   if (/^readme(\.|$)/.test(name)) s += depth === 0 ? 100 : 30;
-  if (/^(package\.json|requirements[\w-]*\.txt|pyproject\.toml|pipfile|go\.mod|cargo\.toml|gemfile|composer\.json|pubspec\.yaml|pom\.xml|build\.gradle(\.kts)?|setup\.py|setup\.cfg)$/.test(name)) s += 90;
+  if (/^(package\.json|requirements[\w-]*\.txt|pyproject\.toml|pipfile|go\.mod|cargo\.toml|gemfile|composer\.json|pubspec\.yaml|pom\.xml|build\.gradle(\.kts)?|setup\.py|setup\.cfg)$/.test(name) || /\.csproj$/.test(name)) s += 90;
   if (/^(dockerfile|docker-compose\.ya?ml|compose\.ya?ml|vercel\.json|netlify\.toml|fly\.toml|render\.yaml|procfile|app\.json|serverless\.ya?ml)$/.test(name)) s += 70;
   if (/\.github\/workflows\//.test(p)) s += 40;
   if (/schema\.prisma$|\.sql$|(^|\/)migrations?\//.test(p)) s += 75;
@@ -126,6 +126,10 @@ export function fileScore(path: string): number {
   if (/(^|\/)(routes?|router|controllers?|api|handlers?|views|endpoints|urls)(\.\w+$|\/)/.test(p)) s += 55;
   if (/(^|\/)(app|main|server|index|manage|wsgi|asgi|cli|__main__|bot)\.(py|ts|js|go|rs|mjs|cjs)$/.test(p)) s += 50;
   if (/(^|\/)(middleware|proxy|auth|security|config|settings)\.\w+$/.test(p)) s += 50;
+  // Java, Kotlin, C#, PHP and Ruby name files after what they hold: ArticlesController.cs, ArticleApi.java, AppDbContext.cs
+  if (/(controller|api|resource|endpoints?)\.(java|kt|cs|php|rb)$/.test(name)) s += 55;
+  if (/(dbcontext|context)\.cs$|(^|\/)(domain|entity)\//.test(p)) s += 50;
+  if (/^(program|startup)\.cs$|^application(-\w+)?\.(properties|ya?ml)$|^(application|\w+application)\.(java|kt)$/.test(name)) s += 50;
   if (/(^|\/)app\/.*(page|layout|route)\.(t|j)sx?$/.test(p)) s += 45;
   if (/(^|\/)pages\/.*\.(t|j)sx?$/.test(p)) s += 35;
   if (/(^|\/)(next|vite|nuxt|svelte|astro|tailwind|webpack|tsconfig|angular)\.?config\.\w+$|tsconfig\.json$/.test(p)) s += 30;

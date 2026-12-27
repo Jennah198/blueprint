@@ -1,6 +1,7 @@
 /**
  * Reads the data model straight from schema files, so the database diagram is exact rather than
- * guessed. Supports Prisma, SQL `CREATE TABLE`, Django models, SQLAlchemy / SQLModel, and Mongoose.
+ * guessed. Supports Prisma, SQL `CREATE TABLE`, Django models, SQLAlchemy / SQLModel, Mongoose, Rails
+ * (db/schema.rb and migrations), Laravel migrations, JPA entities (Spring) and Entity Framework (.NET).
  */
 
 export type Field = { name: string; type: string; pk?: boolean; fk?: string; nullable?: boolean; unique?: boolean };
@@ -203,15 +204,131 @@ function mongoose(file: string, text: string, model: DataModel) {
   }
 }
 
+const plural = (w: string) => (/(s|x|ch|sh)$/.test(w) ? `${w}es` : /[^aeiou]y$/.test(w) ? `${w.slice(0, -1)}ies` : `${w}s`);
+
+/** Rails: create_table "articles" do |t| ... end, in db/schema.rb or a migration. */
+function rails(file: string, text: string, model: DataModel) {
+  for (const m of text.matchAll(/create_table\s*\(?\s*[:"'](\w+)["']?([^\n]*)\bdo\s*\|(\w+)\|([\s\S]*?)^\s*end\b/gm)) {
+    const [, table, opts, t, body] = m;
+    const fields: Field[] = /id:\s*false/.test(opts) ? [] : [{ name: "id", type: "bigint", pk: true }];
+    for (const f of body.matchAll(new RegExp(`^\\s*${t}\\.(\\w+)\\s+[:"'](\\w+)["']?([^\\n]*)`, "gm"))) {
+      const [, type, name, rest] = f;
+      if (type === "timestamps" || type === "index") continue;
+      if (type === "references" || type === "belongs_to") {
+        const to = rest.match(/to_table:\s*[:"'](\w+)/)?.[1] ?? plural(name);
+        fields.push({ name: `${name}_id`, type: "bigint", fk: to, nullable: !/null:\s*false/.test(rest) });
+        model.relations.push({ from: table, to, label: `${name}_id`, cardinality: "many-to-one" });
+        continue;
+      }
+      fields.push({ name, type, nullable: !/null:\s*false/.test(rest), unique: /unique:\s*true/.test(rest) });
+    }
+    if (/\bt\.timestamps\b/.test(body) || new RegExp(`\\b${t}\\.timestamps\\b`).test(body)) fields.push({ name: "created_at", type: "datetime" }, { name: "updated_at", type: "datetime" });
+    model.entities.push({ name: table, fields, source: file, table });
+  }
+  for (const fk of text.matchAll(/add_foreign_key\s+[:"'](\w+)["']?\s*,\s*[:"'](\w+)["']?(?:[^\n]*column:\s*[:"'](\w+))?/g)) {
+    const [, from, to, column] = fk;
+    const col = column ?? `${to.replace(/ies$/, "y").replace(/s$/, "")}_id`;
+    const f = model.entities.find((e) => e.name === from)?.fields.find((x) => x.name === col);
+    if (f) f.fk = to;
+    model.relations.push({ from, to, label: col, cardinality: "many-to-one" });
+  }
+}
+
+/** Laravel: Schema::create('articles', function (Blueprint $table) { $table->string('title'); ... }). */
+function laravel(file: string, text: string, model: DataModel) {
+  for (const m of text.matchAll(/Schema::create\(\s*['"](\w+)['"]\s*,\s*(?:static\s+)?function\s*\(\s*Blueprint\s+\$(\w+)\s*\)\s*(?::\s*\w+\s*)?/g)) {
+    const [, table, t] = m;
+    const body = matchBlock(text, text.indexOf("{", m.index! + m[0].length - 1)) ?? "";
+    const fields: Field[] = [];
+    for (const c of body.matchAll(new RegExp(`\\$${t}->(\\w+)\\(\\s*(?:['"](\\w+)['"])?[^;]*;`, "g"))) {
+      const [stmt, type, name] = c;
+      if (/^(increments|bigIncrements|id|uuid|ulid)$/.test(type) && (name || type === "id")) { fields.push({ name: name ?? "id", type, pk: true }); continue; }
+      if (type === "timestamps" || type === "timestampsTz") { fields.push({ name: "created_at", type: "timestamp" }, { name: "updated_at", type: "timestamp" }); continue; }
+      if (type === "softDeletes") { fields.push({ name: "deleted_at", type: "timestamp", nullable: true }); continue; }
+      if (type === "rememberToken") { fields.push({ name: "remember_token", type: "string", nullable: true }); continue; }
+      if (type === "foreign" && name) {
+        const to = stmt.match(/->on\(\s*['"](\w+)['"]/)?.[1];
+        const f = fields.find((x) => x.name === name);
+        if (to) { if (f) f.fk = to; model.relations.push({ from: table, to, label: name, cardinality: "many-to-one" }); }
+        continue;
+      }
+      if (!name || /^(primary|unique|index|dropColumn|engine|charset)$/.test(type)) continue;
+      const constrained = stmt.match(/->constrained\(\s*(?:['"](\w+)['"])?/);
+      const to = constrained ? constrained[1] ?? plural(name.replace(/_id$/, "")) : undefined;
+      fields.push({ name, type: type === "foreignId" ? "bigint" : type, nullable: /->nullable\(/.test(stmt), unique: /->unique\(/.test(stmt), fk: to });
+      if (to) model.relations.push({ from: table, to, label: name, cardinality: "many-to-one" });
+    }
+    model.entities.push({ name: table, fields, source: file, table });
+  }
+}
+
+/** JPA (Spring, Jakarta/Javax persistence): @Entity classes and their fields. */
+function jpa(file: string, text: string, model: DataModel) {
+  const code = text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
+  const m = code.match(/@Entity\b[\s\S]*?\bclass\s+(\w+)/);
+  if (!m) return;
+  const name = m[1];
+  const table = code.match(/@Table\s*\(\s*(?:name\s*=\s*)?"(\w+)"/)?.[1];
+  const bodyStart = code.indexOf("{", m.index! + m[0].length);
+  const body = matchBlock(code, bodyStart) ?? "";
+  const fields: Field[] = [];
+  for (const f of body.matchAll(/((?:@\w+(?:\([^)]*\))?\s*)*)(?:private|protected|public)\s+(?!static\b)(?:final\s+)?([\w.]+(?:<[^>]+>)?)\s+(\w+)\s*[;=]/g)) {
+    const [, notes, type, field] = f;
+    const target = type.match(/<\s*(\w+)\s*>/)?.[1] ?? type;
+    if (/@(ManyToOne|OneToOne)\b/.test(notes)) { model.relations.push({ from: name, to: target, label: field, cardinality: /@OneToOne/.test(notes) ? "one-to-one" : "many-to-one" }); fields.push({ name: field, type: target, fk: target }); continue; }
+    if (/@OneToMany\b/.test(notes)) { model.relations.push({ from: name, to: target, label: field, cardinality: "one-to-many" }); continue; }
+    if (/@ManyToMany\b/.test(notes)) { model.relations.push({ from: name, to: target, label: field, cardinality: "many-to-many" }); continue; }
+    if (/@Transient\b/.test(notes)) continue;
+    fields.push({ name: field, type, pk: /@Id\b/.test(notes), unique: /unique\s*=\s*true/.test(notes), nullable: !/nullable\s*=\s*false|@NotNull|@NotBlank/.test(notes) });
+  }
+  model.entities.push({ name, fields, source: file, table });
+}
+
+/** Entity Framework: the DbSet<T> properties of a DbContext name the entities; their classes give the fields. */
+function efcore(file: string, text: string, model: DataModel, files: Record<string, string>) {
+  const sets = [...text.matchAll(/DbSet<\s*(\w+)\s*>\s+(\w+)/g)];
+  const names = new Set(sets.map((s) => s[1]));
+  const classText = (cls: string) => {
+    for (const [p, t] of Object.entries(files)) {
+      if (!p.endsWith(".cs")) continue;
+      const at = t.search(new RegExp(`\\bclass\\s+${cls}\\b`));
+      if (at >= 0) return { path: p, body: matchBlock(t, t.indexOf("{", at)) ?? "" };
+    }
+    return null;
+  };
+  for (const [, cls, setName] of sets) {
+    const found = classText(cls);
+    const fields: Field[] = [];
+    for (const f of (found?.body ?? "").matchAll(/((?:\[[^\]]+\]\s*)*)public\s+(?:virtual\s+|required\s+)*([\w.]+(?:<[^>]+>)?\??)\s+(\w+)\s*\{\s*get;/g)) {
+      const [, notes, type, prop] = f;
+      const bare = type.replace(/\?$/, "");
+      const target = bare.match(/<\s*(\w+)\s*>/)?.[1] ?? bare;
+      if (names.has(target)) {
+        const many = /^(List|ICollection|IList|IEnumerable|HashSet|Collection)</.test(bare);
+        model.relations.push({ from: cls, to: target, label: prop, cardinality: many ? "one-to-many" : "many-to-one" });
+        continue;
+      }
+      fields.push({ name: prop, type, pk: /\[Key\]/.test(notes) || prop === "Id" || prop === `${cls}Id`, nullable: type.endsWith("?"), fk: names.has(prop.replace(/Id$/, "")) ? prop.replace(/Id$/, "") : undefined });
+    }
+    model.entities.push({ name: cls, fields, source: found?.path ?? file, table: setName });
+  }
+}
+
 export function extractDataModel(files: Record<string, string>): DataModel {
   const model: DataModel = { entities: [], relations: [], sources: [] };
   // Schema definitions first; SQL migrations only when nothing else describes the data (an ORM's
   // generated migrations would otherwise duplicate every table).
-  const isMigration = (p: string) => /(^|\/)(migrations?|alembic|versions)\//.test(p);
+  // (Laravel keeps its only schema in database/migrations, which is read when nothing else was found)
+  const isMigration = (p: string) => /(^|\/)(migrations?|migrate|alembic|versions)\//.test(p);
   const paths = Object.keys(files).sort((a, b) => Number(isMigration(a)) - Number(isMigration(b)) || a.localeCompare(b));
+  // decided once, when the first migration comes up: did a schema file already describe the data?
+  let schemaFound: boolean | null = null;
   for (const file of paths) {
     if (model.entities.length >= MAX_ENTITIES) break;
-    if (isMigration(file) && model.entities.length) continue;
+    if (isMigration(file)) {
+      schemaFound ??= model.entities.length > 0;
+      if (schemaFound) continue;
+    }
     if (/(^|\/)(tests?|__tests__|spec|e2e|fixtures?|__mocks__)\/|\.(test|spec)\.|(^|\/)test_[^/]*\.py$/.test(file)) continue; // test data isn't the app's data
     const text = files[file];
     const before = model.entities.length;
@@ -220,6 +337,10 @@ export function extractDataModel(files: Record<string, string>): DataModel {
     else if (file.endsWith(".py") && /models\.Model|\(\s*Abstract(Base)?User\s*\)/.test(text)) django(file, text, model);
     else if (file.endsWith(".py") && /(Column\(|mapped_column\(|SQLModel)/.test(text)) sqlalchemy(file, text, model);
     else if (/\.(t|j)s$|\.mjs$|\.cjs$/.test(file) && /(new\s+|mongoose\.)Schema\(/.test(text)) mongoose(file, text, model);
+    else if (file.endsWith(".rb") && /\bcreate_table\b/.test(text)) rails(file, text, model);
+    else if (file.endsWith(".php") && /Schema::create\(/.test(text)) laravel(file, text, model);
+    else if (/\.(java|kt)$/.test(file) && /@Entity\b/.test(text)) jpa(file, text, model);
+    else if (file.endsWith(".cs") && /DbSet<\s*\w+\s*>/.test(text)) efcore(file, text, model, files);
     if (model.entities.length > before) model.sources.push(file);
   }
   // one entity per name (first definition wins)

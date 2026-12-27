@@ -1,0 +1,348 @@
+import { describe, expect, test } from "vitest";
+import { findRoutes } from "@/lib/analyze/routes";
+import { extractDataModel } from "@/lib/analyze/schema";
+import { parseManifest } from "@/lib/analyze/manifests";
+import { fileScore } from "@/lib/github";
+
+// Trimmed copies of the RealWorld ("Conduit") implementations, so each framework is tested on code people really write.
+const paths = (files: Record<string, string>) => findRoutes(Object.keys(files), files).map((r) => `${r.method} ${r.path}`).sort();
+
+describe("Spring", () => {
+  test("class @RequestMapping prefix + method mappings, bare and with path/value", () => {
+    const files = {
+      "src/main/java/io/spring/api/ArticlesApi.java": `package io.spring.api;
+@RestController
+@RequestMapping(path = "/articles")
+public class ArticlesApi {
+  @PostMapping
+  public ResponseEntity createArticle() {}
+  @GetMapping(path = "feed")
+  public ResponseEntity getFeed() {}
+  @GetMapping
+  public ResponseEntity getArticles() {}
+  // @DeleteMapping("/old") is commented out and must not count
+}`,
+      "src/main/java/io/spring/api/UsersApi.java": `import static org.springframework.web.bind.annotation.RequestMethod.POST;
+@RestController
+public class UsersApi {
+  @RequestMapping(path = "/users", method = POST)
+  public ResponseEntity createUser() {}
+  @RequestMapping(path = "/users/login", method = RequestMethod.POST)
+  public ResponseEntity userLogin() {}
+  @DeleteMapping(value = "/users/{id}")
+  public void remove() {}
+}`,
+      "src/main/java/io/spring/core/Helper.java": `public class Helper { @GetMapping("/not-a-controller") void x() {} }`,
+    };
+    expect(paths(files)).toEqual([
+      "DELETE /users/{id}", "GET /articles", "GET /articles/feed", "POST /articles", "POST /users", "POST /users/login",
+    ]);
+  });
+
+  test("server.servlet.context-path prefixes every route", () => {
+    const files = {
+      "src/main/resources/application.properties": "server.servlet.context-path=/api\n",
+      "src/main/java/a/TagsApi.java": `@RestController\n@RequestMapping("tags")\nclass TagsApi { @GetMapping List<String> all() {} }`,
+    };
+    expect(paths(files)).toEqual(["GET /api/tags"]);
+  });
+
+  test("JPA @Entity classes become entities with relations", () => {
+    const model = extractDataModel({
+      "src/main/java/a/Article.java": `@Entity
+@Table(name = "articles")
+public class Article {
+  @Id @GeneratedValue private Long id;
+  @Column(nullable = false, unique = true) private String slug;
+  private String title;
+  @ManyToOne private User author;
+  @OneToMany(mappedBy = "article") private List<Comment> comments;
+  @Transient private int score;
+  private static final long serialVersionUID = 1L;
+}`,
+    });
+    const a = model.entities.find((e) => e.name === "Article")!;
+    expect(a.table).toBe("articles");
+    expect(a.fields.map((f) => f.name)).toEqual(["id", "slug", "title", "author"]);
+    expect(a.fields[0].pk).toBe(true);
+    expect(a.fields[1]).toMatchObject({ unique: true, nullable: false });
+    expect(model.relations.map((r) => `${r.from}->${r.to}:${r.cardinality}`)).toEqual(["Article->User:many-to-one", "Article->Comment:one-to-many"]);
+  });
+
+  test("pom.xml: Spring starters are named by what they do", () => {
+    const m = parseManifest("pom.xml", `<project><dependencies>
+<dependency><artifactId>spring-boot-starter-web</artifactId></dependency>
+<dependency><artifactId>spring-boot-starter-security</artifactId></dependency>
+<dependency><artifactId>spring-boot-starter-data-jpa</artifactId></dependency>
+<dependency><artifactId>postgresql</artifactId></dependency>
+<dependency><artifactId>jjwt-api</artifactId></dependency>
+</dependencies></project>`)!;
+    expect(m.deps.sort()).toEqual(["jjwt", "jpa", "postgresql", "spring-boot", "spring-security"]);
+  });
+});
+
+describe("ASP.NET Core", () => {
+  test("[Route] on the controller + [HttpGet(...)] on actions, POCO controllers and [controller] tokens", () => {
+    const files = {
+      "src/Conduit/Features/Articles/ArticlesController.cs": `namespace Conduit.Features.Articles;
+[Route("articles")]
+public class ArticlesController(IMediator mediator) : Controller
+{
+    [HttpGet]
+    public ValueTask<ArticlesEnvelope> Get([FromQuery] string? tag) => default;
+    [HttpGet("feed")]
+    [Authorize(AuthenticationSchemes = JwtIssuerOptions.Schemes)]
+    public ValueTask<ArticlesEnvelope> GetFeed() => default;
+    [HttpDelete("{slug}")]
+    public ValueTask Delete(string slug) => default;
+}`,
+      "src/Conduit/Features/Users/UsersController.cs": `[Route("users")]
+public class UsersController(IMediator mediator)
+{
+    [HttpPost]
+    public ValueTask Create() => default;
+    [HttpPost("login")]
+    public ValueTask Login() => default;
+}`,
+      "src/Api/Controllers/OrdersController.cs": `[ApiController]
+[Route("api/[controller]")]
+public class OrdersController : ControllerBase
+{
+    [HttpGet("{id:int}")] public IActionResult One(int id) => Ok();
+    [HttpPost("~/health")] public IActionResult Health() => Ok();
+}`,
+    };
+    expect(paths(files)).toEqual([
+      "DELETE /articles/{slug}", "GET /api/Orders/{id}", "GET /articles", "GET /articles/feed", "POST /health", "POST /users", "POST /users/login",
+    ]);
+  });
+
+  test("minimal APIs with MapGroup", () => {
+    const files = { "Program.cs": `var app = builder.Build();\nvar api = app.MapGroup("/api");\napi.MapGet("/todos", () => 1);\napp.MapPost("/login", () => 2);` };
+    expect(paths(files)).toEqual(["GET /api/todos", "POST /login"]);
+  });
+
+  test("Entity Framework: DbSet<T> names the entities, their classes give the fields", () => {
+    const model = extractDataModel({
+      "src/Conduit/Infrastructure/ConduitContext.cs": `public class ConduitContext(DbContextOptions options) : DbContext(options)
+{
+    public DbSet<Article> Articles { get; init; } = null!;
+    public DbSet<Person> Persons { get; init; } = null!;
+}`,
+      "src/Conduit/Domain/Article.cs": `public class Article
+{
+    [JsonIgnore] public int ArticleId { get; set; }
+    public string? Slug { get; set; }
+    public Person? Author { get; set; }
+    public List<Comment> Comments { get; set; } = new();
+}`,
+      "src/Conduit/Domain/Person.cs": `public class Person { public int PersonId { get; set; } public string Username { get; set; } = ""; public List<Article> Articles { get; set; } = new(); }`,
+    });
+    expect(model.entities.map((e) => e.name)).toEqual(["Article", "Person"]);
+    const a = model.entities[0];
+    expect(a.source).toBe("src/Conduit/Domain/Article.cs");
+    expect(a.fields.map((f) => `${f.name}${f.pk ? "*" : ""}${f.nullable ? "?" : ""}`)).toEqual(["ArticleId*", "Slug?", "Comments"]);
+    expect(model.relations.map((r) => `${r.from}->${r.to}:${r.cardinality}`)).toEqual(["Article->Person:many-to-one", "Person->Article:one-to-many"]);
+  });
+
+  test(".csproj: the Web SDK means ASP.NET Core; packages are read; test projects only count as dev", () => {
+    const web = parseManifest("src/Conduit/Conduit.csproj", `<Project Sdk="Microsoft.NET.Sdk.Web"><ItemGroup>
+<PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" /><PackageReference Include="Serilog" Version="3.0.0" />
+</ItemGroup></Project>`)!;
+    expect(web.ecosystem).toBe("dotnet");
+    expect(web.deps.sort()).toEqual(["aspnetcore", "microsoft.entityframeworkcore.sqlite", "serilog"]);
+    const t = parseManifest("tests/T.csproj", `<Project Sdk="Microsoft.NET.Sdk"><PackageReference Include="xunit" /></Project>`)!;
+    expect(t.deps).toEqual([]);
+    expect(t.devDeps).toEqual(["xunit"]);
+  });
+});
+
+describe("Rails", () => {
+  const routes = `Rails.application.routes.draw do
+  # resources :ignored  (a comment)
+  scope :api, defaults: { format: :json } do
+    devise_for :users, controllers: { sessions: :sessions },
+                       path_names: { sign_in: :login }
+
+    resource :user, only: [:show, :update]
+    resources :profiles, param: :username, only: [:show] do
+      resource :follow, only: [:create, :destroy]
+    end
+    resources :articles, param: :slug, except: [:edit, :new] do
+      resource :favorite, only: [:create, :destroy]
+      resources :comments, only: [:create, :index, :destroy]
+      get :feed, on: :collection
+    end
+    resources :tags, only: [:index]
+  end
+  root to: "home#index"
+end`;
+
+  test("scope, resource(s) with only/except/param, nesting, on: :collection and devise_for", () => {
+    const files = { "config/routes.rb": routes, "app/models/user.rb": "class User < ApplicationRecord\n  devise :database_authenticatable, :registerable,\n         :validatable\nend\n" };
+    expect(paths(files)).toEqual([
+      "DELETE /api/articles/:article_slug/comments/:id",
+      "DELETE /api/articles/:article_slug/favorite",
+      "DELETE /api/articles/:slug",
+      "DELETE /api/profiles/:profile_username/follow",
+      "DELETE /api/users",
+      "DELETE /api/users/sign_out",
+      "GET /",
+      "GET /api/articles",
+      "GET /api/articles/:article_slug/comments",
+      "GET /api/articles/:slug",
+      "GET /api/articles/feed",
+      "GET /api/profiles/:username",
+      "GET /api/tags",
+      "GET /api/user",
+      "PATCH /api/articles/:slug",
+      "PATCH /api/user",
+      "PATCH /api/users",
+      "POST /api/articles",
+      "POST /api/articles/:article_slug/comments",
+      "POST /api/articles/:article_slug/favorite",
+      "POST /api/profiles/:profile_username/follow",
+      "POST /api/users",
+      "POST /api/users/login",
+      "PUT /api/articles/:slug",
+      "PUT /api/user",
+      "PUT /api/users",
+    ]);
+  });
+
+  test("devise routes are left out when the model wasn't read, instead of guessed", () => {
+    expect(paths({ "config/routes.rb": routes }).filter((p) => p.includes("/users"))).toEqual([]);
+  });
+
+  test("namespace, member blocks and explicit verb routes", () => {
+    const files = { "config/routes.rb": `Rails.application.routes.draw do
+  namespace :admin do
+    resources :posts, only: [:index] do
+      member do
+        post :publish
+      end
+    end
+  end
+  get "/health", to: "health#show"
+  match "search", to: "search#run", via: [:get, :post]
+end` };
+    expect(paths(files)).toEqual(["GET /admin/posts", "GET /health", "GET /search", "POST /admin/posts/:id/publish", "POST /search"]);
+  });
+
+  test("db/schema.rb create_table, references and add_foreign_key", () => {
+    const model = extractDataModel({
+      "db/schema.rb": `ActiveRecord::Schema.define(version: 2016_08_11) do
+  create_table "articles", force: :cascade do |t|
+    t.string "title", null: false
+    t.string "slug"
+    t.integer "user_id"
+    t.timestamps
+    t.index ["slug"], name: "index_articles_on_slug", unique: true
+  end
+  create_table "comments" do |t|
+    t.text "body"
+    t.references "article", foreign_key: true
+  end
+  add_foreign_key "articles", "users"
+end`,
+    });
+    expect(model.entities.map((e) => e.name)).toEqual(["articles", "comments"]);
+    expect(model.entities[0].fields.map((f) => f.name)).toEqual(["id", "title", "slug", "user_id", "created_at", "updated_at"]);
+    expect(model.entities[0].fields.find((f) => f.name === "title")!.nullable).toBe(false);
+    expect(model.entities[0].fields.find((f) => f.name === "user_id")!.fk).toBe("users");
+    expect(model.relations.map((r) => `${r.from}.${r.label}->${r.to}`).sort()).toEqual(["articles.user_id->users", "comments.article_id->articles"]);
+  });
+});
+
+describe("Laravel", () => {
+  test("routes/api.php: /api prefix, groups, match, resource with only/except, apiResource", () => {
+    const files = {
+      "routes/api.php": `<?php
+use Illuminate\\Support\\Facades\\Route;
+// Route::get('commented-out', 'X@y');
+Route::group(['namespace' => 'Api'], function () {
+    Route::post('users/login', 'AuthController@login');
+    Route::match(['put', 'patch'], 'user', 'UserController@update');
+    Route::get('profiles/{user}', 'ProfileController@show');
+    Route::resource('articles', 'ArticleController', [
+        'except' => ['create', 'edit']
+    ]);
+    Route::resource('articles/{article}/comments', 'CommentController', [
+        'only' => ['index', 'store', 'destroy']
+    ]);
+});
+Route::prefix('v2')->middleware(['auth:sanctum'])->group(function () {
+    Route::apiResource('tags', TagController::class)->only(['index', 'show']);
+});`,
+    };
+    expect(paths(files)).toEqual([
+      "DELETE /api/articles/{article}",
+      "DELETE /api/articles/{article}/comments/{comment}",
+      "GET /api/articles",
+      "GET /api/articles/{article}",
+      "GET /api/articles/{article}/comments",
+      "GET /api/profiles/{user}",
+      "GET /api/v2/tags",
+      "GET /api/v2/tags/{tag}",
+      "PATCH /api/articles/{article}",
+      "PATCH /api/user",
+      "POST /api/articles",
+      "POST /api/articles/{article}/comments",
+      "POST /api/users/login",
+      "PUT /api/articles/{article}",
+      "PUT /api/user",
+    ]);
+  });
+
+  test("routes/web.php has no prefix; nested group prefixes add up", () => {
+    const files = { "routes/web.php": `<?php
+Route::get('/', fn () => view('welcome'));
+Route::group(['prefix' => 'admin', 'middleware' => ['auth']], function () {
+    Route::group(['prefix' => 'users'], function () { Route::delete('{id}', 'U@d'); });
+});` };
+    expect(paths(files)).toEqual(["DELETE /admin/users/{id}", "GET /"]);
+  });
+
+  test("migrations: Schema::create, foreignId()->constrained() and ->foreign()->on()", () => {
+    const model = extractDataModel({
+      "database/migrations/2014_10_12_000000_create_users_table.php": `<?php
+return new class extends Migration {
+    public function up(): void {
+        Schema::create('users', function (Blueprint $table) {
+            $table->id();
+            $table->string('email')->unique();
+            $table->string('bio')->nullable();
+            $table->rememberToken();
+            $table->timestamps();
+        });
+    }
+};`,
+      "database/migrations/2017_04_25_create_articles_table.php": `<?php
+class CreateArticlesTable extends Migration {
+    public function up() {
+        Schema::create('articles', function (Blueprint $table) {
+            $table->increments('id');
+            $table->unsignedInteger('user_id');
+            $table->foreignId('category_id')->constrained();
+            $table->string('title');
+            $table->foreign('user_id')->references('id')->on('users')->onDelete('cascade');
+        });
+    }
+}`,
+    });
+    expect(model.entities.map((e) => e.name)).toEqual(["users", "articles"]);
+    expect(model.entities[0].fields.map((f) => `${f.name}${f.pk ? "*" : ""}${f.unique ? "!" : ""}${f.nullable ? "?" : ""}`))
+      .toEqual(["id*", "email!", "bio?", "remember_token?", "created_at", "updated_at"]);
+    const art = model.entities[1];
+    expect(art.fields.find((f) => f.name === "user_id")!.fk).toBe("users");
+    expect(art.fields.find((f) => f.name === "category_id")!.fk).toBe("categories");
+  });
+});
+
+test("the file picker reads the files these frameworks keep their routes and models in", () => {
+  const plain = fileScore("src/Conduit/Features/Misc/Helpers.cs");
+  for (const p of ["src/Conduit/Features/Articles/ArticlesController.cs", "src/Conduit/Conduit.csproj", "src/Conduit/Infrastructure/ConduitContext.cs",
+    "src/main/java/io/spring/api/ArticlesApi.java", "config/routes.rb", "db/schema.rb", "routes/api.php"]) {
+    expect(fileScore(p), p).toBeGreaterThan(plain + 30);
+  }
+});

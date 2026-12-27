@@ -9,7 +9,7 @@ export type Category =
   | "Validation" | "AI / ML" | "Messaging & queues" | "Payments" | "Cloud & storage"
   | "Testing" | "Build & tooling" | "Realtime" | "Bots & messaging APIs" | "Observability" | "Scraping & automation";
 
-export type Tech = { id: string; name: string; category: Category; what: string; match: { npm?: string[]; py?: string[]; go?: string[]; rust?: string[]; ruby?: string[]; php?: string[]; dart?: string[]; java?: string[] } };
+export type Tech = { id: string; name: string; category: Category; what: string; match: { npm?: string[]; py?: string[]; go?: string[]; rust?: string[]; ruby?: string[]; php?: string[]; dart?: string[]; java?: string[]; dotnet?: string[] } };
 
 export const CATALOG: Tech[] = [
   // ---- frontend
@@ -64,14 +64,20 @@ export const CATALOG: Tech[] = [
   { id: "rails", name: "Ruby on Rails", category: "Backend framework", what: "A full-stack Ruby framework built on conventions (MVC, ActiveRecord ORM, migrations).", match: { ruby: ["rails"] } },
   { id: "laravel", name: "Laravel", category: "Backend framework", what: "A full-stack PHP framework with routing, the Eloquent ORM, queues and auth.", match: { php: ["laravel/framework"] } },
   { id: "spring", name: "Spring Boot", category: "Backend framework", what: "A Java framework for building production web services with auto-configuration.", match: { java: ["spring-boot"] } },
+  { id: "aspnet", name: "ASP.NET Core", category: "Backend framework", what: "Microsoft's C# framework for web APIs and sites: controllers or minimal APIs, dependency injection and middleware.", match: { dotnet: ["aspnetcore"] } },
+  { id: "efcore", name: "Entity Framework Core", category: "ORM / database access", what: "The standard .NET ORM: C# classes become tables through a DbContext, with migrations generated from the model.", match: { dotnet: ["microsoft.entityframeworkcore", "microsoft.entityframeworkcore.sqlite", "microsoft.entityframeworkcore.sqlserver", "microsoft.entityframeworkcore.design", "npgsql.entityframeworkcore.postgresql", "pomelo.entityframeworkcore.mysql"] } },
+  { id: "jpa", name: "JPA / Hibernate", category: "ORM / database access", what: "Java's standard ORM: classes marked @Entity are mapped to tables, with Hibernate doing the work.", match: { java: ["jpa"] } },
+  { id: "mybatis", name: "MyBatis", category: "ORM / database access", what: "A Java data mapper: SQL is written by hand (often in XML files) and mapped to objects.", match: { java: ["mybatis"] } },
+  { id: "spring-security", name: "Spring Security", category: "Auth & security", what: "Spring's framework for authentication and authorisation: filters that check who is calling and what they may do.", match: { java: ["spring-security"] } },
+  { id: "flyway", name: "Database migrations (Flyway / Liquibase)", category: "ORM / database access", what: "Versioned SQL scripts that change the database schema step by step, applied in order at startup.", match: { java: ["flyway"] } },
   { id: "graphql", name: "GraphQL", category: "API style", what: "An API query language: clients ask for exactly the fields they need from a typed schema.", match: { npm: ["graphql", "@apollo/server", "apollo-server", "@apollo/client"], py: ["graphene", "strawberry-graphql"] } },
   { id: "trpc", name: "tRPC", category: "API style", what: "Type-safe API calls between a TypeScript frontend and backend without writing a schema.", match: { npm: ["@trpc/server"] } },
   { id: "grpc", name: "gRPC", category: "API style", what: "A fast RPC framework using Protocol Buffers for typed service definitions.", match: { npm: ["@grpc/grpc-js"], py: ["grpcio"], go: ["google.golang.org/grpc"] } },
   { id: "uvicorn", name: "Uvicorn / Gunicorn", category: "Backend framework", what: "A production server process that runs a Python web app.", match: { py: ["uvicorn", "gunicorn"] } },
   // ---- databases & ORMs
-  { id: "postgres", name: "PostgreSQL", category: "Database", what: "A relational (SQL) database with strong consistency, joins and transactions.", match: { npm: ["pg", "postgres", "@neondatabase/serverless"], py: ["psycopg2", "psycopg2-binary", "psycopg", "asyncpg"], go: ["github.com/lib/pq", "github.com/jackc/pgx/v5"], ruby: ["pg"] } },
-  { id: "mysql", name: "MySQL", category: "Database", what: "A widely used relational (SQL) database.", match: { npm: ["mysql", "mysql2"], py: ["mysqlclient", "pymysql"], ruby: ["mysql2"] } },
-  { id: "sqlite", name: "SQLite", category: "Database", what: "A relational database stored in a single file, with no separate server to run.", match: { npm: ["sqlite3", "better-sqlite3", "@libsql/client"], ruby: ["sqlite3"] } },
+  { id: "postgres", name: "PostgreSQL", category: "Database", what: "A relational (SQL) database with strong consistency, joins and transactions.", match: { npm: ["pg", "postgres", "@neondatabase/serverless"], py: ["psycopg2", "psycopg2-binary", "psycopg", "asyncpg"], go: ["github.com/lib/pq", "github.com/jackc/pgx/v5"], ruby: ["pg"], java: ["postgresql"], dotnet: ["npgsql", "npgsql.entityframeworkcore.postgresql"] } },
+  { id: "mysql", name: "MySQL", category: "Database", what: "A widely used relational (SQL) database.", match: { npm: ["mysql", "mysql2"], py: ["mysqlclient", "pymysql"], ruby: ["mysql2"], java: ["mysql-connector"], dotnet: ["pomelo.entityframeworkcore.mysql", "mysql.data"] } },
+  { id: "sqlite", name: "SQLite", category: "Database", what: "A relational database stored in a single file, with no separate server to run.", match: { npm: ["sqlite3", "better-sqlite3", "@libsql/client"], ruby: ["sqlite3"], java: ["sqlite-jdbc"], dotnet: ["microsoft.entityframeworkcore.sqlite", "microsoft.data.sqlite"] } },
   { id: "mongodb", name: "MongoDB", category: "Database", what: "A document database that stores JSON-like records without a fixed table schema.", match: { npm: ["mongodb", "mongoose"], py: ["pymongo", "motor", "mongoengine"] } },
   { id: "redis", name: "Redis", category: "Database", what: "An in-memory key-value store, used for caching, sessions, rate limits and queues.", match: { npm: ["redis", "ioredis", "@upstash/redis"], py: ["redis"] } },
   { id: "supabase", name: "Supabase", category: "Database", what: "A hosted Postgres with auth, storage and an auto-generated API (an open-source Firebase alternative).", match: { npm: ["@supabase/supabase-js"], py: ["supabase"], dart: ["supabase_flutter"] } },
@@ -86,7 +92,7 @@ export const CATALOG: Tech[] = [
   // ---- auth & security
   { id: "nextauth", name: "Auth.js / NextAuth", category: "Auth & security", what: "Sign-in for Next.js apps: OAuth providers, sessions and callbacks.", match: { npm: ["next-auth", "@auth/core"] } },
   { id: "clerk", name: "Clerk", category: "Auth & security", what: "Hosted user authentication with ready-made sign-in components.", match: { npm: ["@clerk/nextjs", "@clerk/clerk-react"] } },
-  { id: "jwt", name: "JSON Web Tokens", category: "Auth & security", what: "Signed tokens that prove who a user is on each request without a server-side session store.", match: { npm: ["jsonwebtoken", "jose"], py: ["pyjwt", "python-jose"] } },
+  { id: "jwt", name: "JSON Web Tokens", category: "Auth & security", what: "Signed tokens that prove who a user is on each request without a server-side session store.", match: { npm: ["jsonwebtoken", "jose"], py: ["pyjwt", "python-jose"], java: ["jjwt"], dotnet: ["microsoft.aspnetcore.authentication.jwtbearer", "system.identitymodel.tokens.jwt"], ruby: ["jwt"], php: ["tymon/jwt-auth", "firebase/php-jwt"] } },
   { id: "bcrypt", name: "Password hashing", category: "Auth & security", what: "Stores passwords as slow, salted hashes (bcrypt/argon2) so a leaked database doesn't reveal them.", match: { npm: ["bcrypt", "bcryptjs", "argon2"], py: ["bcrypt", "passlib", "argon2-cffi"] } },
   { id: "passport", name: "Passport", category: "Auth & security", what: "Authentication middleware for Express with many login strategies.", match: { npm: ["passport"] } },
   { id: "helmet", name: "Helmet", category: "Auth & security", what: "Sets security-related HTTP headers in Express apps.", match: { npm: ["helmet"] } },

@@ -1,0 +1,296 @@
+/**
+ * Route detection for Spring (Java/Kotlin), ASP.NET Core (C#), Ruby on Rails and Laravel (PHP).
+ * Each returns routes with their full path; `declared` keeps the path as written next to the handler
+ * when a prefix was added. Kept apart from routes.ts because each framework has its own small grammar.
+ */
+import type { Route } from "./routes";
+
+const join = (a: string, b: string): string => {
+  const parts = [a, b].map((p) => p.replace(/^\/+|\/+$/g, "")).filter(Boolean);
+  return "/" + parts.join("/");
+};
+
+const firstString = (args: string | undefined): string | null => {
+  if (!args) return null;
+  // value = "x", path = "x", "x", {"x", "y"} -> the first string literal
+  const m = args.match(/(?:\b(?:value|path)\s*=\s*)?\{?\s*"([^"]*)"/);
+  return m ? m[1] : null;
+};
+
+// ---- Spring -----------------------------------------------------------------------------------------
+
+/** @RequestMapping on the class gives the prefix; @GetMapping("x") etc. on methods give the routes. */
+export function springRoutes(file: string, text: string, contextPath = ""): Route[] {
+  if (!/@(Rest)?Controller\b/.test(text)) return [];
+  const code = text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
+  const classAt = code.search(/\b(class|interface)\s+\w+/);
+  const head = classAt >= 0 ? code.slice(0, classAt) : "";
+  const body = classAt >= 0 ? code.slice(classAt) : code;
+  const prefix = join(contextPath, firstString(head.match(/@RequestMapping\s*\(([^)]*)\)/)?.[1]) ?? "");
+  const out: Route[] = [];
+  for (const m of body.matchAll(/@(Get|Post|Put|Patch|Delete|Request)Mapping\b(?:\s*\(([^)]*)\))?/g)) {
+    const [, verb, args] = m;
+    let methods = [verb.toUpperCase()];
+    if (verb === "Request") {
+      // method = RequestMethod.POST, method = {GET, POST}, or a static import: method = POST
+      const list = (args ?? "").match(/\bmethod\s*=\s*(\{[^}]*\}|[\w.]+)/)?.[1] ?? "";
+      const ms = [...list.matchAll(/\b(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b/g)].map((x) => x[1]);
+      methods = ms.length ? ms : ["ANY"];
+    }
+    const declared = firstString(args) ?? "";
+    const path = join(prefix, declared);
+    for (const method of methods) out.push({ method, path, file, kind: "api", ...(prefix !== "/" ? { declared: declared ? "/" + declared.replace(/^\//, "") : "/" } : {}) });
+  }
+  return out;
+}
+
+/** server.servlet.context-path in application.properties / .yml prefixes every Spring route. */
+export function springContextPath(files: Record<string, string>): string {
+  for (const [file, text] of Object.entries(files)) {
+    if (!/(^|\/)application(-\w+)?\.(properties|ya?ml)$/.test(file) || /-(test|dev)\./.test(file)) continue;
+    const m = text.match(/server\.servlet\.context-path\s*[=:]\s*["']?(\/[\w/-]*)/) ?? text.match(/context-path\s*:\s*["']?(\/[\w/-]*)/);
+    if (m) return m[1];
+  }
+  return "";
+}
+
+// ---- ASP.NET Core -----------------------------------------------------------------------------------
+
+/** [Route("x")] on a controller plus [HttpGet("y")] on its actions, and minimal APIs (app.MapGet). */
+export function aspnetRoutes(file: string, text: string): Route[] {
+  const code = text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
+  const out: Route[] = [];
+  // controllers: one class at a time, so each action gets its own controller's prefix
+  // a controller is a class named ...Controller (POCO controllers need no base class) or one deriving from Controller/ControllerBase
+  const classes = [...code.matchAll(/class\s+(\w+)\b([^{;]*)/g)]
+    .filter((c) => /Controller$/.test(c[1]) || /:\s*[\w.<>, ]*\bController(Base)?\b/.test(c[2]))
+    .map((c) => Object.assign(c, { 1: c[1].replace(/Controller$/, "") }));
+  for (let i = 0; i < classes.length; i++) {
+    const c = classes[i];
+    const start = c.index!;
+    const end = i + 1 < classes.length ? classes[i + 1].index! : code.length;
+    const prevEnd = i > 0 ? classes[i - 1].index! : 0;
+    const attrs = code.slice(prevEnd, start).split(/[;}]/).pop() ?? "";
+    const name = c[1];
+    const template = (t: string) => t.replace(/\[controller\]/gi, name).replace(/\[action\]/gi, "action").replace(/:\w+(\(\w*\))?(?=})/g, "");
+    const routeAttr = attrs.match(/\[Route\(\s*"([^"]*)"/);
+    const prefix = routeAttr ? template(routeAttr[1]) : "";
+    const body = code.slice(start, end);
+    for (const m of body.matchAll(/\[Http(Get|Post|Put|Patch|Delete)(?:\(\s*"([^"]*)"[^)]*\))?\]/g)) {
+      const declared = m[2] !== undefined ? template(m[2]) : "";
+      // a template starting with "/" or "~/" ignores the controller's prefix
+      const absolute = /^~?\//.test(declared);
+      const path = absolute ? join("", declared.replace(/^~/, "")) : join(prefix, declared);
+      out.push({ method: m[1].toUpperCase(), path, file, kind: "api", ...(prefix && !absolute ? { declared: "/" + declared } : {}) });
+    }
+  }
+  // minimal APIs: var api = app.MapGroup("/api"); api.MapGet("/items", ...)
+  const groups = new Map<string, string>();
+  for (const g of code.matchAll(/(\w+)\s*=\s*(\w+)\.MapGroup\(\s*"([^"]*)"/g)) groups.set(g[1], join(groups.get(g[2]) ?? "", g[3]));
+  for (const m of code.matchAll(/(\w+)\.Map(Get|Post|Put|Patch|Delete)\(\s*"([^"]*)"/g)) {
+    const prefix = groups.get(m[1]) ?? "";
+    out.push({ method: m[2].toUpperCase(), path: join(prefix, m[3]), file, kind: "api", ...(prefix ? { declared: join("", m[3]) } : {}) });
+  }
+  return out;
+}
+
+// ---- Ruby on Rails ----------------------------------------------------------------------------------
+
+const RESOURCES_ACTIONS: [string, string, "collection" | "member" | "new" | "edit"][] = [
+  ["index", "GET", "collection"], ["create", "POST", "collection"], ["new", "GET", "new"],
+  ["show", "GET", "member"], ["edit", "GET", "edit"], ["update", "PATCH,PUT", "member"], ["destroy", "DELETE", "member"],
+];
+const RESOURCE_ACTIONS: [string, string, "member" | "new" | "edit"][] = [
+  ["create", "POST", "member"], ["new", "GET", "new"], ["show", "GET", "member"], ["edit", "GET", "edit"],
+  ["update", "PATCH,PUT", "member"], ["destroy", "DELETE", "member"],
+];
+
+const syms = (s: string | undefined): string[] => (s ?? "").match(/\w+/g) ?? [];
+
+function pickActions<T extends [string, ...unknown[]]>(all: T[], line: string): T[] {
+  const only = line.match(/only:\s*(\[[^\]]*\]|:\w+)/)?.[1];
+  const except = line.match(/except:\s*(\[[^\]]*\]|:\w+)/)?.[1];
+  if (only) return all.filter((a) => syms(only).includes(a[0]));
+  if (except) return all.filter((a) => !syms(except).includes(a[0]));
+  return all;
+}
+
+type Frame = { member: string; collection: string; nested: string; inside: "plain" | "resources" | "member" | "collection" };
+
+/**
+ * config/routes.rb: scope / namespace prefixes, resources and resource (with only/except, param:,
+ * nesting, member and collection blocks), plain verb routes and root. Devise routes are added only
+ * when the model's `devise` line was read, so they're never guessed.
+ */
+export function railsRoutes(file: string, text: string, deviseModules: string[] = []): Route[] {
+  const out: Route[] = [];
+  const add = (methods: string, path: string) => { for (const m of methods.split(",")) out.push({ method: m, path: path || "/", file, kind: "api" }); };
+  const root: Frame = { member: "", collection: "", nested: "", inside: "plain" };
+  const stack: Frame[] = [root];
+  const top = () => stack[stack.length - 1];
+  // where a route declared at this level is served
+  const base = () => { const f = top(); return f.inside === "member" ? f.member : f.inside === "collection" ? f.collection : f.inside === "resources" ? f.nested : f.collection; };
+
+  // a statement that ends in a comma or an open bracket carries on to the next line
+  const lines: string[] = [];
+  for (const raw of text.split("\n")) {
+    const line = stripRubyComment(raw).trim();
+    const prev = lines[lines.length - 1];
+    if (prev !== undefined && /[,({[]$/.test(prev) && !/\bdo(\s*\|[^|]*\|)?$/.test(prev)) lines[lines.length - 1] = `${prev} ${line}`;
+    else lines.push(line);
+  }
+  for (const line of lines) {
+    if (!line) continue;
+    const opens = /\bdo(\s*\|[^|]*\|)?\s*$/.test(line);
+    if (/^end\b/.test(line)) { if (stack.length > 1) stack.pop(); continue; }
+    let pushed: Frame | null = null;
+    let m: RegExpMatchArray | null;
+
+    if ((m = line.match(/^(scope|namespace)\b\s*(?:\(?\s*)?(?::(\w+)|["']([^"']*)["'])?(.*)$/))) {
+      const [, kind, sym, str, rest] = m;
+      const path = kind === "namespace" ? sym ?? str ?? "" : rest.match(/path:\s*["']([^"']*)["']/)?.[1] ?? (sym ?? str ?? "");
+      const p = join(base(), path);
+      pushed = { member: p, collection: p, nested: p, inside: "plain" };
+    } else if ((m = line.match(/^resources\s+((?::\w+\s*,?\s*)+)(.*)$/))) {
+      const names = syms(m[1]);
+      const opts = m[2];
+      const param = opts.match(/param:\s*:(\w+)/)?.[1] ?? "id";
+      const pathOpt = opts.match(/path:\s*["']([^"']*)["']/)?.[1];
+      for (const name of names) {
+        const coll = join(base(), pathOpt ?? name);
+        const member = `${coll}/:${param}`;
+        for (const [, verb, where] of pickActions(RESOURCES_ACTIONS, opts)) add(verb, where === "collection" ? coll : where === "member" ? member : where === "new" ? `${coll}/new` : `${member}/edit`);
+        if (opens) pushed = { member, collection: coll, nested: `${coll}/:${name.replace(/s$/, "")}_${param}`, inside: "resources" };
+      }
+    } else if ((m = line.match(/^resource\s+:(\w+)(.*)$/))) {
+      const p = join(base(), m[2].match(/path:\s*["']([^"']*)["']/)?.[1] ?? m[1]);
+      for (const [, verb, where] of pickActions(RESOURCE_ACTIONS, m[2])) add(verb, where === "member" ? p : where === "new" ? `${p}/new` : `${p}/edit`);
+      if (opens) pushed = { member: p, collection: p, nested: p, inside: "resources" };
+    } else if (/^member\b/.test(line) && opens) {
+      pushed = { ...top(), inside: "member" };
+    } else if (/^collection\b/.test(line) && opens) {
+      pushed = { ...top(), inside: "collection" };
+    } else if ((m = line.match(/^(get|post|put|patch|delete|match)\s*\(?\s*(?::(\w+)|["']([^"']*)["'])(.*)$/))) {
+      const [, verb, sym, str, rest] = m;
+      let path = (sym ?? str ?? "").replace(/\s*=>.*$/, "");
+      const on = rest.match(/on:\s*:(member|collection)/)?.[1];
+      const f = top();
+      const at = on === "member" ? f.member : on === "collection" ? f.collection : base();
+      path = join(at, path);
+      const methods = verb === "match" ? (syms(rest.match(/via:\s*(\[[^\]]*\]|:\w+)/)?.[1]).map((v) => v.toUpperCase()).join(",") || "ANY") : verb.toUpperCase();
+      add(methods, path);
+    } else if (/^root\b/.test(line)) {
+      add("GET", base() || "/");
+    } else if ((m = line.match(/^devise_for\s+:(\w+)(.*)$/))) {
+      const p = join(base(), m[2].match(/path:\s*["']([^"']*)["']/)?.[1] ?? m[1]);
+      const names = m[2].match(/path_names:\s*\{([^}]*)\}/)?.[1] ?? "";
+      const named = (k: string, d: string) => names.match(new RegExp(`${k}:\\s*:?["']?(\\w+)`))?.[1] ?? d;
+      if (deviseModules.includes("database_authenticatable")) { add("POST", `${p}/${named("sign_in", "sign_in")}`); add("DELETE", `${p}/${named("sign_out", "sign_out")}`); }
+      if (deviseModules.includes("registerable")) { add("POST", p); add("PATCH,PUT", p); add("DELETE", p); }
+      if (deviseModules.includes("recoverable")) { add("POST", `${p}/password`); add("PATCH,PUT", `${p}/password`); }
+    } else if (opens) {
+      pushed = { ...top() }; // constraints, concern, defaults... keep the same paths
+    }
+    if (opens) stack.push(pushed ?? { ...top() });
+  }
+  return out;
+}
+
+/** Removes a trailing # comment, leaving a # inside a string ("home#index") alone. */
+function stripRubyComment(line: string): string {
+  let quote = "";
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (quote) { if (c === "\\") i++; else if (c === quote) quote = ""; }
+    else if (c === '"' || c === "'") quote = c;
+    else if (c === "#") return line.slice(0, i);
+  }
+  return line;
+}
+
+/** The modules named on a model's `devise` line (app/models/user.rb), when that file was read. */
+export function deviseModules(files: Record<string, string>): string[] {
+  for (const [file, text] of Object.entries(files)) {
+    if (!/(^|\/)app\/models\/.+\.rb$/.test(file)) continue;
+    const m = text.match(/^\s*devise\s+([^\n]+(?:\n\s+[^\n]+)*)/m);
+    if (m) return syms(m[1]).filter((s) => !/^(and|do)$/.test(s));
+  }
+  return [];
+}
+
+// ---- Laravel ----------------------------------------------------------------------------------------
+
+const LARAVEL_RESOURCE: [string, string, "collection" | "member" | "create" | "edit"][] = [
+  ["index", "GET", "collection"], ["create", "GET", "create"], ["store", "POST", "collection"], ["show", "GET", "member"],
+  ["edit", "GET", "edit"], ["update", "PUT,PATCH", "member"], ["destroy", "DELETE", "member"],
+];
+
+const singular = (w: string) => w.replace(/ies$/, "y").replace(/(ss|us)$/, "$1").replace(/s$/, "");
+
+/** Finds the body of the closure that starts at the first "{" after `from`, by counting braces. */
+function closureBody(text: string, from: number): { body: string; end: number } | null {
+  const open = text.indexOf("{", from);
+  if (open < 0) return null;
+  let depth = 0;
+  for (let i = open; i < text.length; i++) {
+    if (text[i] === "{") depth++;
+    else if (text[i] === "}" && --depth === 0) return { body: text.slice(open + 1, i), end: i + 1 };
+  }
+  return null;
+}
+
+/**
+ * routes/api.php (served under /api) and routes/web.php: Route::get/post/..., Route::match,
+ * Route::resource / apiResource with only/except, and groups with a prefix, both
+ * Route::group(['prefix' => 'x'], function () {...}) and Route::prefix('x')->group(function () {...}).
+ */
+export function laravelRoutes(file: string, text: string, prefix = /(^|\/)routes\/api\.php$/.test(file) ? "/api" : ""): Route[] {
+  const out: Route[] = [];
+  const code = text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/[^\n]*/g, "$1").replace(/#[^\n]*/g, "");
+  walk(code, prefix);
+  return out;
+
+  function walk(src: string, pre: string) {
+    // groups first: handle their bodies with the longer prefix, then blank them out
+    let rest = src;
+    const patterns = [
+      // Route::group(['prefix' => 'v1', 'middleware' => ['auth']], function () { ... })
+      /Route::group\s*\(\s*\[((?:[^[\]]|\[[^\]]*\])*)\]\s*,\s*(?:static\s+)?function\s*\(/g,
+      // Route::prefix('v1')->middleware('auth')->group(function () { ... })
+      /Route::((?:\w+\((?:[^()]|\([^()]*\))*\)\s*->\s*)+)group\s*\(\s*(?:static\s+)?function\s*\(/g,
+    ];
+    for (const re of patterns) {
+      for (let m = re.exec(rest); m; m = re.exec(rest)) {
+        const opts = m[1] ?? "";
+        const p = opts.match(/['"]prefix['"]\s*=>\s*['"]([^'"]*)['"]/)?.[1] ?? opts.match(/prefix\(\s*['"]([^'"]*)['"]/)?.[1] ?? "";
+        const block = closureBody(rest, m.index + m[0].length);
+        if (!block) break;
+        walk(block.body, join(pre, p));
+        rest = rest.slice(0, m.index) + " ".repeat(block.end - m.index) + rest.slice(block.end);
+        re.lastIndex = 0;
+      }
+    }
+    for (const m of rest.matchAll(/Route::(get|post|put|patch|delete|options|any)\(\s*['"]([^'"]*)['"]/g)) {
+      out.push({ method: m[1] === "any" ? "ANY" : m[1].toUpperCase(), path: join(pre, m[2]), file, kind: "api", ...(pre ? { declared: join("", m[2]) } : {}) });
+    }
+    for (const m of rest.matchAll(/Route::match\(\s*\[([^\]]*)\]\s*,\s*['"]([^'"]*)['"]/g)) {
+      const methods = (m[1].match(/\w+/g) ?? []).map((v) => v.toUpperCase());
+      for (const method of methods) out.push({ method, path: join(pre, m[2]), file, kind: "api", ...(pre ? { declared: join("", m[2]) } : {}) });
+    }
+    for (const m of rest.matchAll(/Route::(resource|apiResource)\(\s*['"]([^'"]*)['"]\s*,[^;]*;/g)) {
+      const [stmt, kind, name] = m;
+      const only = stmt.match(/['"]only['"]\s*=>\s*\[([^\]]*)\]|->only\(\s*\[?([^\])]*)/);
+      const except = stmt.match(/['"]except['"]\s*=>\s*\[([^\]]*)\]|->except\(\s*\[?([^\])]*)/);
+      let actions = LARAVEL_RESOURCE.filter((a) => kind === "resource" || (a[0] !== "create" && a[0] !== "edit"));
+      if (only) { const keep: string[] = (only[1] ?? only[2]).match(/\w+/g) ?? []; actions = actions.filter((a) => keep.includes(a[0])); }
+      if (except) { const drop: string[] = (except[1] ?? except[2]).match(/\w+/g) ?? []; actions = actions.filter((a) => !drop.includes(a[0])); }
+      const coll = join(pre, name);
+      const last = name.split("/").pop() ?? name;
+      const member = `${coll}/{${singular(last.replace(/[{}]/g, ""))}}`;
+      for (const [, verbs, where] of actions) {
+        const path = where === "collection" ? coll : where === "member" ? member : where === "create" ? `${coll}/create` : `${member}/edit`;
+        for (const method of verbs.split(",")) out.push({ method, path, file, kind: "api" });
+      }
+    }
+  }
+}

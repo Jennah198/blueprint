@@ -1,9 +1,9 @@
 {
   "summary": {
-    "at": "2026-12-26T11:13:36.105Z",
+    "at": "2026-12-27T08:00:43.206Z",
     "withAi": false,
-    "cases": 7,
-    "facts": "57/57"
+    "cases": 11,
+    "facts": "116/116"
   },
   "rows": [
     {
@@ -52,6 +52,34 @@
       "repo": "hagopj13/node-express-boilerplate",
       "sha": "179ae84",
       "facts": "5/5",
+      "missing": [],
+      "extraEntities": []
+    },
+    {
+      "repo": "gothinkster/spring-boot-realworld-example-app",
+      "sha": "ee17e31",
+      "facts": "16/16",
+      "missing": [],
+      "extraEntities": []
+    },
+    {
+      "repo": "gothinkster/rails-realworld-example-app",
+      "sha": "a2ae4ff",
+      "facts": "14/14",
+      "missing": [],
+      "extraEntities": []
+    },
+    {
+      "repo": "gothinkster/laravel-realworld-example-app",
+      "sha": "e45c37c",
+      "facts": "14/14",
+      "missing": [],
+      "extraEntities": []
+    },
+    {
+      "repo": "realworld-apps/aspnetcore-realworld-example-app",
+      "sha": "dc4c19f",
+      "facts": "15/15",
       "missing": [],
       "extraEntities": []
     }

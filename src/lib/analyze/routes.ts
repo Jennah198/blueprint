@@ -1,4 +1,5 @@
 /** Finds the URLs an app serves, from file names (Next.js) and from route declarations in code. */
+import { aspnetRoutes, deviseModules, laravelRoutes, railsRoutes, springContextPath, springRoutes } from "./routes-more";
 
 /** `path` is the full URL path where it could be worked out; `declared` is the path as written next to the handler. */
 export type Route = { method: string; path: string; file: string; kind: "page" | "api"; declared?: string };
@@ -17,6 +18,8 @@ function nextPathFromFile(file: string, base: "app" | "pages"): string {
 export function findRoutes(tree: string[], files: Record<string, string>): Route[] {
   const py = pythonMounts(files, tree);
   const js = jsMounts(files);
+  const springPrefix = springContextPath(files);
+  const devise = deviseModules(files);
   const out: Route[] = [];
   const seen = new Set<string>();
   const add = (r: Route) => {
@@ -75,6 +78,14 @@ export function findRoutes(tree: string[], files: Record<string, string>): Route
       }
       // python-telegram-bot / aiogram command handlers count as "routes" of a bot
       for (const x of text.matchAll(/CommandHandler\(\s*["'](\w+)["']/g)) add({ method: "BOT", path: "/" + x[1], file, kind: "api" });
+    } else if (/\.(java|kt)$/.test(file)) {
+      for (const r of springRoutes(file, text, springPrefix)) add(r);
+    } else if (file.endsWith(".cs")) {
+      for (const r of aspnetRoutes(file, text)) add(r);
+    } else if (/(^|\/)config\/routes(\/[\w-]+)?\.rb$/.test(file)) {
+      for (const r of railsRoutes(file, text, devise)) add(r);
+    } else if (/(^|\/)routes\/(api|web)\.php$/.test(file)) {
+      for (const r of laravelRoutes(file, text)) add(r);
     } else if (file.endsWith(".go")) {
       // route groups (Gin, Echo, Fiber): v1 := r.Group("/api/v1"); v1.GET("/tags", ...)
       const groups = new Map<string, string>();

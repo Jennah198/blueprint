@@ -1,9 +1,11 @@
 # Test set
 
-Seven well-known public repositories with answers checked by hand against their source:
-FastAPI, Flask, Express + Prisma, Express + Mongoose, Next.js + Prisma, Go + Gin, and Django. They cover the cases that are
-easy to get wrong: routers mounted under prefixes, blueprints, chained Express routers, Go route groups,
-MySQL schema files, custom Django user models, and test files that define throwaway models.
+Eleven well-known public repositories with answers checked by hand against their source:
+FastAPI, Flask, Express + Prisma, Express + Mongoose, Next.js + Prisma, Go + Gin, Django, and the Spring Boot, Rails,
+Laravel and ASP.NET Core versions of the RealWorld app. They cover the cases that are easy to get wrong: routers mounted
+under prefixes, blueprints, chained Express routers, Go route groups, MySQL schema files, custom Django user models,
+test files that define throwaway models, Spring class-level mappings, Rails nested resources and Devise, Laravel route
+groups and resources, and ASP.NET controllers without a base class.
 
 ```bash
 GITHUB_TOKEN=$(gh auth token) npm run eval                      # facts only: free, about a minute
@@ -26,6 +28,7 @@ day, and a full run is about 30 requests.
 | | Before | After |
 |---|---|---|
 | Known facts found | 41 / 57 | 57 / 57 |
+| Known facts found in the Spring, Rails, Laravel and ASP.NET repos (27 Dec) | 11 / 59 (no routes, and tables only from Spring's SQL) | 59 / 59 |
 | Fake tables taken from test files | 3 (Project, Task, Model) | 0 |
 | AI claims removed by the checker (2 repos, backend + security) | | 0 of 50 |
 | Questions that read and cited the right file | 1 of 2 | 2 of 2 |
