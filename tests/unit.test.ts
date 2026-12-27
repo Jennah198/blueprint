@@ -321,3 +321,29 @@ describe("data model edge cases", async () => {
     expect(m.entities.map((e) => e.name)).toEqual(["CustomUser"]);
   });
 });
+
+describe("choosing files in a big repo", () => {
+  const f = (path: string, size = 2000) => ({ path, size });
+  test("manifests, schema and route map are read even when hundreds of controllers outscore them", () => {
+    const tree = [
+      ...Array.from({ length: 300 }, (_, i) => f(`app/controllers/api/v1/thing${i}_controller.rb`)),
+      f("Gemfile"), f("package.json"), f("config/routes.rb"), f("db/schema.rb", 250_000), f("README.md"),
+    ];
+    const picked = chooseFiles(tree);
+    for (const p of ["Gemfile", "package.json", "config/routes.rb", "db/schema.rb", "README.md"]) expect(picked).toContain(p);
+  });
+  test("no single package takes most of the places, and tests and CI stay a small share", () => {
+    const tree = [
+      ...Array.from({ length: 200 }, (_, i) => f(`packages/app-store/app${i}/api/index.ts`)),
+      ...Array.from({ length: 60 }, (_, i) => f(`apps/web/app/page${i}/page.tsx`)),
+      ...Array.from({ length: 60 }, (_, i) => f(`tests/api/case${i}.test.ts`)),
+      ...Array.from({ length: 30 }, (_, i) => f(`.github/workflows/w${i}.yml`)),
+      f("package.json"), f("apps/web/package.json"), f("packages/app-store/package.json"),
+    ];
+    const picked = chooseFiles(tree);
+    const share = (re: RegExp) => picked.filter((p) => re.test(p)).length;
+    expect(share(/^packages\/app-store\//)).toBeLessThan(picked.length * 0.7); // leftover places may go back to it
+    expect(share(/^apps\/web\//)).toBeGreaterThanOrEqual(40);
+    expect(share(/^tests\/|^\.github\//)).toBeLessThanOrEqual(12);
+  });
+});

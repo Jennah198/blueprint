@@ -105,9 +105,14 @@ const SKIP_DIR = /(^|\/)(node_modules|vendor|dist|build|out|\.next|\.nuxt|covera
 const BINARY = /\.(png|jpe?g|gif|webp|ico|svg|bmp|tiff?|pdf|zip|gz|tgz|rar|7z|jar|war|exe|dll|so|dylib|bin|wasm|mp[34]|wav|ogg|mov|avi|woff2?|ttf|otf|eot|pt|pth|onnx|h5|ckpt|safetensors|pkl|npy|npz|parquet|db|sqlite3?|lock)$/i;
 const LOCKFILE = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|poetry\.lock|Pipfile\.lock|Cargo\.lock|composer\.lock|Gemfile\.lock|go\.sum|bun\.lockb?)$/;
 
+/** Schema files of big apps run long (cal.com's schema.prisma is over 100 KB) and are the one file the data model comes from. */
+const BIG_SCHEMA = /(^|\/)schema\.prisma$|(^|\/)db\/(schema\.rb|structure\.sql)$/;
+export const MAX_FILE_BYTES = 100_000;
+export const MAX_SCHEMA_BYTES = 400_000;
+
 export function isReadable(e: TreeEntry): boolean {
   return !SKIP_DIR.test(e.path) && !BINARY.test(e.path) && !LOCKFILE.test(e.path) && !/\.min\.(js|css)$/.test(e.path)
-    && e.size > 0 && e.size <= 100_000;
+    && e.size > 0 && e.size <= (BIG_SCHEMA.test(e.path) ? MAX_SCHEMA_BYTES : MAX_FILE_BYTES);
 }
 
 /** Higher score = read first. Exported for tests. */
@@ -138,7 +143,9 @@ export function fileScore(path: string): number {
   if (/(^|\/)\.env(\.[\w.-]+)?$|(^|\/)env\.example$/.test(p)) s += 45; // committed .env files are read so the scanner can judge them
   if (/(^|\/)(services?|lib|utils?|core|store|stores|hooks|context)(\/|\.)/.test(p)) s += 20;
   if (/(^|\/)(components?|screens?|widgets?)\//.test(p)) s += 15;
-  if (/(^|\/)(tests?|__tests__|spec)\/|\.(test|spec)\./.test(p)) s -= 15;
+  if (/(^|\/)(tests?|__tests__|spec)\/|\.(test|spec)\./.test(p)) s -= 35;
+  // examples, demos and docs show how to use a project, not how it's built
+  if (/(^|\/)(examples?|samples?|demos?|e2e|fixtures?|docs?|dev-docs|documentation|playground|benchmarks?)\//.test(p)) s -= 35;
   // generated code (API clients, protobuf output) is long and says little about how the project was designed
   if (/\.gen\.|\.generated\.|_pb2\.py$|\.pb\.go$|(^|\/)(generated|__generated__|gen)\/|(^|\/)client\/(core|sdk)\//.test(p)) s -= 45;
   if (/\.(md|txt|rst)$/.test(name) && !/^readme/.test(name)) s -= 10;
@@ -148,18 +155,93 @@ export function fileScore(path: string): number {
   return s;
 }
 
-const MAX_FILES = 120;
-const MAX_BYTES = 1_200_000;
+const MAX_FILES = 150;
+const MAX_BYTES = 1_500_000;
+const MAX_ANCHORS = 40;
+
+/**
+ * Files that say how a project is built, wherever the scores of its ordinary files go: manifests, schemas,
+ * route maps, compose files, the README. In a big repo, a hundred controllers can each outscore the Gemfile,
+ * so these are taken first (shallowest first, so the root and each workspace package come before deep copies).
+ */
+function isAnchor(path: string): boolean {
+  const p = path.toLowerCase();
+  const name = p.split("/").pop() || "";
+  const depth = p.split("/").length - 1;
+  if (ASIDE.test(path)) return false; // a test fixture's package.json says nothing about the project
+  if (depth === 0 && /^readme(\.|$)/.test(name)) return true;
+  if (/^(package\.json|requirements\.txt|pyproject\.toml|pipfile|go\.mod|cargo\.toml|gemfile|composer\.json|pubspec\.yaml|pom\.xml|build\.gradle(\.kts)?|setup\.py)$/.test(name) || /\.csproj$/.test(name)) return depth <= 3;
+  if (/^(pnpm-workspace\.yaml|turbo\.json|nx\.json|lerna\.json)$/.test(name)) return depth === 0;
+  if (/^(docker-compose\.ya?ml|compose\.ya?ml|vercel\.json|fly\.toml|render\.yaml|procfile)$/.test(name)) return depth <= 2;
+  if (/(^|\/)schema\.prisma$|(^|\/)db\/schema\.rb$|(^|\/)config\/routes\.rb$|(^|\/)routes\/(web|api)\.php$/.test(p)) return true;
+  if (/^(urls|settings)\.py$/.test(name)) return depth <= 2;
+  if (/^tsconfig\.json$/.test(name)) return depth <= 2;
+  return false;
+}
+
+/** The part of the repo a file belongs to: the package in a monorepo (packages/x), else the top folder. */
+export function areaOf(path: string): string {
+  const parts = path.split("/");
+  if (parts.length === 1) return "(root)";
+  if (/^(packages|apps|libs|services|modules|extensions|plugins|crates|projects)$/.test(parts[0]) && parts.length > 2) return parts.slice(0, 2).join("/");
+  return parts[0];
+}
+
+/**
+ * Picks what to read: the anchors, then the best-scoring files, with no one part of the repo taking more than
+ * about a third of the places, so a monorepo's app isn't crowded out by eighty plugins. Places left over once
+ * every part has had its share go back to the best scores.
+ */
+/** Tests, examples, docs and CI: useful context in small doses, never the bulk of what's read. */
+const ASIDE = /(^|\/)(tests?|__tests__|spec|examples?|samples?|demos?|e2e|fixtures?|docs?|dev-docs|documentation|playground|benchmarks?)\/|\.(test|spec)\.|(^|\/)\.github\//;
+const MAX_ASIDE = 12;
 
 export function chooseFiles(tree: TreeEntry[]): string[] {
+  const readable = tree.filter(isReadable);
   const picked: string[] = [];
+  const taken = new Set<string>();
   let bytes = 0;
-  for (const e of tree.filter(isReadable).sort((a, b) => fileScore(b.path) - fileScore(a.path) || a.path.localeCompare(b.path))) {
+  let aside = 0;
+  const take = (e: TreeEntry) => {
+    if (taken.has(e.path) || picked.length >= MAX_FILES || bytes + e.size > MAX_BYTES) return false;
+    const isAside = ASIDE.test(e.path) && !isAnchor(e.path);
+    if (isAside && aside >= MAX_ASIDE) return false;
+    picked.push(e.path); taken.add(e.path); bytes += e.size;
+    if (isAside) aside++;
+    return true;
+  };
+  const depth = (p: string) => p.split("/").length;
+  const anchorsPerGroup = new Map<string, number>();
+  for (const e of readable.filter((x) => isAnchor(x.path)).sort((a, b) => depth(a.path) - depth(b.path) || fileScore(b.path) - fileScore(a.path) || a.path.localeCompare(b.path))) {
+    if (picked.length >= MAX_ANCHORS) break;
+    const g = e.path.split("/")[0];
+    if (e.path.includes("/") && (anchorsPerGroup.get(g) ?? 0) >= 12) continue; // a hundred extension manifests aren't a hundred anchors
+    if (take(e)) anchorsPerGroup.set(g, (anchorsPerGroup.get(g) ?? 0) + 1);
+  }
+
+  const ranked = readable.filter((e) => !taken.has(e.path)).sort((a, b) => fileScore(b.path) - fileScore(a.path) || a.path.localeCompare(b.path));
+  // each part of the repo gets at most 30% of the places, and each top folder (all of packages/, all of
+  // extensions/) at most 45%, so neither one big package nor a hundred small plugins crowd out the rest
+  const quota = Math.max(12, Math.ceil(MAX_FILES * 0.3));
+  const groupQuota = Math.max(20, Math.ceil(MAX_FILES * 0.45));
+  const perArea = new Map<string, number>(), perGroup = new Map<string, number>();
+  const count = (p: string) => {
+    perArea.set(areaOf(p), (perArea.get(areaOf(p)) ?? 0) + 1);
+    const g = p.includes("/") ? p.split("/")[0] : "(root)";
+    perGroup.set(g, (perGroup.get(g) ?? 0) + 1);
+  };
+  picked.forEach(count);
+  for (const e of ranked) {
     if (picked.length >= MAX_FILES) break;
     if (fileScore(e.path) < 0 && picked.length >= 40) break;
-    if (bytes + e.size > MAX_BYTES) continue;
-    picked.push(e.path);
-    bytes += e.size;
+    const g = e.path.includes("/") ? e.path.split("/")[0] : "(root)";
+    if ((perArea.get(areaOf(e.path)) ?? 0) >= quota || (perGroup.get(g) ?? 0) >= groupQuota) continue;
+    if (take(e)) count(e.path);
+  }
+  for (const e of ranked) {
+    if (picked.length >= MAX_FILES) break;
+    if (fileScore(e.path) < 0) break;
+    take(e);
   }
   return picked;
 }
@@ -183,13 +265,13 @@ async function readFiles(meta: RepoMeta, paths: string[], token?: string): Promi
           : await fetch(rawUrl(meta.owner, meta.name, meta.sha, path), { cache: "no-store", signal: AbortSignal.timeout(15000) });
         if (!res.ok) continue;
         const text = await res.text();
-        if (text.length <= 150_000 && !text.includes("\u0000")) out[path] = text;
+        if (text.length <= (BIG_SCHEMA.test(path) ? MAX_SCHEMA_BYTES : 150_000) && !text.includes("\u0000")) out[path] = text;
       } catch {
         // one unreadable file should not fail the whole analysis
       }
     }
   }
-  await Promise.all(Array.from({ length: 8 }, worker));
+  await Promise.all(Array.from({ length: 16 }, worker));
   return out;
 }
 

@@ -1,5 +1,5 @@
 import type { RepoMeta, Snapshot } from "../github";
-import { fileScore } from "../github";
+import { areaOf, fileScore } from "../github";
 import { CATALOG, type Category, normaliseDep } from "./catalog";
 import { moduleMap, type ModuleMap } from "./modules";
 import { parseCompose, parseManifest, type ComposeService, type Manifest } from "./manifests";
@@ -17,7 +17,8 @@ export type DirInfo = { path: string; files: number; role: string };
 export type Facts = {
   repo: RepoMeta;
   languages: { name: string; pct: number }[];
-  totals: { files: number; readFiles: number; truncated: boolean };
+  /** areas: the biggest parts of the repo and how many of their files were read (missing in facts saved before Dec 27). */
+  totals: { files: number; readFiles: number; truncated: boolean; areas?: { area: string; files: number; read: number }[] };
   dirs: DirInfo[];
   keyFiles: { path: string; why: string }[];
   manifests: Manifest[];
@@ -184,6 +185,15 @@ function buildArchitecture(stack: StackItem[], routes: Route[], compose: Compose
   return { nodes: nodes.slice(0, 18), edges: edges.slice(0, 30) };
 }
 
+/** For a big repo: its largest parts, and how much of each was read. */
+function coverage(paths: string[], read: string[]): { area: string; files: number; read: number }[] {
+  const all = new Map<string, number>(), got = new Map<string, number>();
+  for (const p of paths) all.set(areaOf(p), (all.get(areaOf(p)) ?? 0) + 1);
+  for (const p of read) got.set(areaOf(p), (got.get(areaOf(p)) ?? 0) + 1);
+  return [...all.entries()].filter(([a]) => a !== "(root)").sort((a, b) => b[1] - a[1]).slice(0, 8)
+    .map(([area, files]) => ({ area, files, read: got.get(area) ?? 0 }));
+}
+
 export function buildFacts(s: Snapshot): Facts {
   const paths = s.tree.map((t) => t.path);
   const manifests = Object.entries(s.files).map(([p, t]) => parseManifest(p, t)).filter((m): m is Manifest => !!m && !/node_modules\//.test(m.path));
@@ -209,7 +219,7 @@ export function buildFacts(s: Snapshot): Facts {
   return {
     repo: s.meta,
     languages,
-    totals: { files: paths.length, readFiles: Object.keys(s.files).length, truncated: s.truncated },
+    totals: { files: paths.length, readFiles: Object.keys(s.files).length, truncated: s.truncated, areas: coverage(paths, Object.keys(s.files)) },
     dirs, keyFiles, manifests: manifests.slice(0, 12), compose, stack, routes,
     dataModel: extractDataModel(s.files),
     env: findEnvVars(s.files),

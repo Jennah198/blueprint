@@ -5,7 +5,7 @@ import { refuseIfOptedOut } from "./optout";
 import type { Session } from "./session";
 import { getJson, localGet, localSet, setJson } from "./store";
 
-const FACTS_VERSION = "f7"; // f7: module map
+const FACTS_VERSION = "f8"; // f8: new file picker and coverage
 
 export type Loaded = { facts: Facts; files: Record<string, string> };
 

@@ -142,6 +142,22 @@ export function moduleMap(files: Record<string, string>, treePaths: string[]): M
   const code = Object.keys(files).filter((f) => CODE.test(f) && !SKIP.test(f));
   if (code.length < 3) return { nodes: [], edges: [], imports: 0 };
   const aliases = jsAliases(files, tree);
+  // monorepo workspace packages: "@calcom/lib" -> packages/lib/, read from each package.json's name
+  const workspaces: [string, string][] = Object.entries(files)
+    .filter(([p]) => /(^|\/)package\.json$/.test(p) && p.includes("/"))
+    .map(([p, t]) => { try { const n = (JSON.parse(t) as { name?: unknown }).name; return typeof n === "string" && n ? [n, p.slice(0, p.lastIndexOf("/") + 1)] as [string, string] : null; } catch { return null; } })
+    .filter((x): x is [string, string] => !!x)
+    .sort((a, b) => b[0].length - a[0].length);
+  const codeSet = code;
+  const inWorkspace = (spec: string): string | undefined => {
+    for (const [name, dir] of workspaces) {
+      if (spec !== name && !spec.startsWith(name + "/")) continue;
+      const sub = spec.slice(name.length + 1);
+      if (sub) { const exact = resolveJs(dir + "x", "./" + sub, tree, []) ?? resolveJs(dir + "x", "./src/" + sub, tree, []); if (exact && codeSet.includes(exact)) return exact; }
+      return codeSet.find((c) => c.startsWith(dir)); // any read file of that package stands for it
+    }
+    return undefined;
+  };
   const goMod = Object.entries(files).find(([p]) => /(^|\/)go\.mod$/.test(p));
   const goModule = goMod?.[1].match(/^module\s+(\S+)/m)?.[1];
   const goRoot = goMod && goMod[0].includes("/") ? goMod[0].slice(0, goMod[0].lastIndexOf("/") + 1) : "";
@@ -164,7 +180,7 @@ export function moduleMap(files: Record<string, string>, treePaths: string[]): M
   };
   for (const f of code) {
     const text = files[f];
-    if (/\.(m?[jt]sx?|cjs|vue|svelte)$/.test(f)) for (const s of jsSpecs(text)) link(f, resolveJs(f, s, tree, aliases));
+    if (/\.(m?[jt]sx?|cjs|vue|svelte)$/.test(f)) for (const s of jsSpecs(text)) link(f, resolveJs(f, s, tree, aliases) ?? (s.startsWith(".") ? undefined : inWorkspace(s)));
     else if (f.endsWith(".py")) for (const line of text.split("\n")) { if (/^\s*(from|import)\s/.test(line)) for (const t of resolvePy(f, line, tree, pyRoots)) link(f, t); }
     else if (f.endsWith(".go") && goModule) {
       const block = text.match(/^import\s*\(([\s\S]*?)\)/m)?.[1] ?? "";
