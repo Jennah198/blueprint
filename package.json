@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "next typegen && tsc --noEmit",
     "eval": "LIVE=1 vitest run tests/eval.live.test.ts",
     "eval:ai": "LIVE=1 EVAL_AI=1 vitest run tests/eval.live.test.ts"
   },
