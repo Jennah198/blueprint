@@ -14,25 +14,37 @@ export const btnSecondary =
 export const btnQuiet =
   "inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-xs text-muted transition-colors duration-150 hover:bg-paper-2 hover:text-chalk";
 
+/** A file path that wraps at its slashes instead of mid-name, linked to the file on GitHub. */
 export function FileLink({ path, className = "" }: { path: string; className?: string }) {
   const { owner, repo, sha } = useContext(RepoContext);
   if (!path) return null;
+  const parts = path.split("/");
   return (
     <a href={githubFile(owner, repo, sha, path)} target="_blank" rel="noopener noreferrer"
-      className={`break-all font-mono text-[0.8rem] text-muted underline decoration-line-strong underline-offset-4 transition-colors duration-150 hover:text-cyan hover:decoration-cyan/50 ${className}`}>{path}</a>
+      className={`font-mono text-[0.8rem] text-muted underline decoration-line-strong underline-offset-4 transition-colors duration-150 [overflow-wrap:anywhere] hover:text-cyan hover:decoration-cyan/50 ${className}`}>
+      {parts.map((p, i) => <span key={i}>{p}{i < parts.length - 1 && <>/<wbr /></>}</span>)}
+    </a>
   );
 }
 
+/** Text that may hold `code` in backticks (catalog notes, lessons): the backticks become code, never literal. */
+export function Inline({ text }: { text: string }) {
+  const bits = text.split(/`([^`]+)`/);
+  return <>{bits.map((b, i) => i % 2 ? <code key={i} className="rounded bg-paper-2 px-1 py-px font-mono text-[0.85em] text-chalk">{b}</code> : b)}</>;
+}
+
+/**
+ * A raised block with one heading. `kicker` is the older name for the heading and is shown the same way;
+ * a panel never carries a small label above its heading.
+ */
 export function Panel({ title, kicker, children, className = "", right }: { title?: string; kicker?: string; children: React.ReactNode; className?: string; right?: React.ReactNode }) {
+  const heading = title ?? kicker;
   return (
     <section className={`rounded-xl border border-line bg-paper p-5 ${className}`}>
-      {(title || kicker || right) && (
+      {(heading || right) && (
         <header className="mb-4 flex items-start justify-between gap-3">
-          <div>
-            {kicker && <p className="text-[13px] text-faint">{kicker}</p>}
-            {title && <h3 className="mt-0.5 text-[15px] font-medium">{title}</h3>}
-          </div>
-          {right}
+          {heading ? <h3 className="text-[15px] font-medium leading-6">{heading}</h3> : <span />}
+          {right && <div className="flex shrink-0 items-center gap-3 pt-0.5">{right}</div>}
         </header>
       )}
       {children}

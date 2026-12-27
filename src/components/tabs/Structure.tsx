@@ -6,7 +6,7 @@ import { flowchart, sequence } from "@/lib/diagrams";
 import { AiBlock } from "../AiBlock";
 import { Markdown } from "../Markdown";
 import { Mermaid } from "../Mermaid";
-import { Badge, Empty, FileLink, Panel, SourceTag } from "../ui";
+import { Badge, Empty, FileLink, Inline, Panel, SourceTag } from "../ui";
 
 export function OverviewTab({ facts }: { facts: Facts }) {
   const groups = useMemo(() => {
@@ -18,6 +18,7 @@ export function OverviewTab({ facts }: { facts: Facts }) {
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
       <div className="min-w-0 space-y-6">
+        <AtAGlance facts={facts} />
         <AiBlock section="overview" auto intro="A plain-English explanation of what this project is, how it works and where to start reading.">
           {(d) => (
             <div className="space-y-5">
@@ -75,18 +76,18 @@ export function OverviewTab({ facts }: { facts: Facts }) {
           )}
         </AiBlock>
 
-        <Panel kicker="Building blocks" title="Technology stack" right={<SourceTag kind="code" />}>
+        <Panel title="Technology stack" right={<SourceTag kind="code" />}>
           {groups.length ? (
-            <div className="space-y-5">
+            <div className="divide-y divide-line">
               {groups.map(([cat, items]) => (
-                <div key={cat}>
-                  <h4 className="text-xs text-faint">{cat}</h4>
-                  <ul className="mt-2 grid gap-2 sm:grid-cols-2">
+                <div key={cat} className="grid gap-x-6 gap-y-2 py-4 first:pt-0 last:pb-0 sm:grid-cols-[136px_minmax(0,1fr)]">
+                  <h4 className="pt-px text-[13px] text-faint">{cat}</h4>
+                  <ul className="space-y-3">
                     {items.map((s) => (
-                      <li key={s.id} className="rounded-lg border border-line bg-ink/40 p-3">
-                        <p className="text-sm font-medium">{s.name}</p>
-                        <p className="mt-1 text-xs leading-relaxed text-muted">{s.what}</p>
-                        {s.evidence[0] && <p className="mt-2 truncate text-[0.7rem] text-faint" title={s.evidence.join(", ")}>found in {s.evidence[0]}</p>}
+                      <li key={s.id} className="text-sm leading-6">
+                        <span className="block font-medium text-chalk">{s.name}</span>
+                        <span className="block text-muted"><Inline text={s.what} /></span>
+                        {s.evidence[0] && <span className="block text-xs leading-5 text-faint [overflow-wrap:anywhere]" title={s.evidence.join(", ")}>found in {s.evidence[0]}{s.evidence.length > 1 ? ` and ${s.evidence.length - 1} more` : ""}</span>}
                       </li>
                     ))}
                   </ul>
@@ -130,6 +131,36 @@ export function OverviewTab({ facts }: { facts: Facts }) {
   );
 }
 
+/**
+ * What the code shows at a glance, each count a link to the tab that holds it, so a reader knows where the
+ * substance is before choosing a tab. Only counts that exist are shown.
+ */
+function AtAGlance({ facts }: { facts: Facts }) {
+  const api = facts.routes.filter((r) => r.kind === "api").length;
+  const pages = facts.routes.filter((r) => r.kind === "page").length;
+  const bots = facts.routes.filter((r) => r.kind !== "api" && r.kind !== "page").length;
+  const tables = facts.dataModel.entities.length;
+  const findings = facts.security.findings.length;
+  const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+  const items: [string, string][] = [
+    api ? [plural(api, "endpoint"), "backend"] : null,
+    bots ? [plural(bots, "bot command"), "backend"] : null,
+    pages ? [plural(pages, "page"), "frontend"] : null,
+    tables ? [plural(tables, "table"), "data"] : null,
+    facts.modules?.nodes.length ? [plural(facts.modules.nodes.length, "module"), "architecture"] : null,
+    [findings ? plural(findings, "security note") : "no security flags", "security"],
+    [plural(facts.totals.files, "file"), "files"],
+  ].filter((x): x is [string, string] => !!x);
+  return (
+    <nav aria-label="What the code shows" className="flex flex-wrap items-baseline gap-x-4 gap-y-2 text-sm">
+      <span className="text-faint">From the code</span>
+      {items.map(([label, tab]) => (
+        <a key={label} href={`#${tab}`} className="tabular-nums text-chalk underline decoration-line-strong underline-offset-4 transition-colors duration-150 hover:decoration-chalk">{label}</a>
+      ))}
+    </nav>
+  );
+}
+
 // Fixed order, never cycled (the rest share the last, muted one); theme colours so they read on every background
 const LANG_COLORS = ["var(--color-cyan)", "var(--color-violet)", "var(--color-mint)", "var(--color-amber)", "var(--color-rose)", "var(--color-muted)"];
 
@@ -148,7 +179,7 @@ export function ArchitectureTab({ facts }: { facts: Facts }) {
       <ModuleMapPanel facts={facts} />
 
       {facts.dirs.length > 0 && (
-        <Panel kicker="Folder map" title="What each folder is for" right={<SourceTag kind="code" />}>
+        <Panel title="What each folder is for" right={<SourceTag kind="code" />}>
           <ul className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
             {facts.dirs.slice(0, 24).map((d) => (
               <li key={d.path} className="flex items-baseline gap-2 text-sm">
@@ -162,7 +193,7 @@ export function ArchitectureTab({ facts }: { facts: Facts }) {
       )}
 
       {facts.compose.length > 0 && (
-        <Panel kicker="Docker Compose" title="Services that run together" right={<SourceTag kind="code" />}>
+        <Panel title="Docker Compose services that run together" right={<SourceTag kind="code" />}>
           <ul className="grid gap-2 sm:grid-cols-2">
             {facts.compose.map((s) => (
               <li key={s.name} className="rounded-lg border border-line bg-ink/40 p-3 text-sm">
@@ -220,7 +251,7 @@ export function FilesTab({ facts }: { facts: Facts }) {
   }, [q, facts.tree]);
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
-      <Panel kicker="All files" title={`${facts.totals.files.toLocaleString()} files${facts.totals.truncated ? " (GitHub truncated the list)" : ""}`}>
+      <Panel title={`${facts.totals.files.toLocaleString()} files${facts.totals.truncated ? " (GitHub truncated the list)" : ""}`}>
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter files…" aria-label="Filter files"
           className="mb-3 w-full rounded-md border border-line bg-ink px-3 py-2 text-sm outline-none focus:border-cyan" />
         <ul className="max-h-[60vh] space-y-0.5 overflow-y-auto">
@@ -278,7 +309,7 @@ function ModuleMapPanel({ facts }: { facts: Facts }) {
   if (!mm || !mm.edges.length) return null;
   const twoWay = mm.edges.filter((e) => e.from < e.to && mm.edges.some((x) => x.from === e.to && x.to === e.from));
   return (
-    <Panel kicker="Module map" title="Which parts of the code use which" right={<SourceTag kind="code" />}>
+    <Panel title="Which parts of the code use which" right={<SourceTag kind="code" />}>
       <Mermaid code={code} title="Module map: which folders import which (from the code)" />
       <p className="mt-3 text-sm leading-6 text-muted">
         An arrow means the first folder imports code from the second; the number is how many imports. In a well-layered

@@ -21,17 +21,47 @@ function StackStrip({ facts, cats }: { facts: Facts; cats: Set<string> }) {
   );
 }
 
+const METHOD_TONE = (m: string) => m === "GET" ? "low" : m === "DELETE" ? "high" : m === "BOT" ? "good" : "medium";
+
+/** Endpoints grouped under the file that declares them, so a path reads once per file instead of once per row. */
 function RouteTable({ routes }: { routes: Facts["routes"] }) {
+  const byFile = useMemo(() => {
+    const m = new Map<string, Facts["routes"]>();
+    for (const r of routes) m.set(r.file, [...(m.get(r.file) ?? []), r]);
+    return [...m.entries()];
+  }, [routes]);
+  return (
+    <div className="space-y-6">
+      {byFile.map(([file, rs]) => (
+        <section key={file}>
+          <h4 className="flex items-baseline gap-2 border-b border-line pb-2">
+            <FileLink path={file} /><span className="font-mono text-[11px] tabular-nums text-faint">{rs.length}</span>
+          </h4>
+          <ul className="divide-y divide-line">
+            {rs.map((r, i) => (
+              <li key={i} className="grid grid-cols-[64px_minmax(0,1fr)] items-baseline gap-3 py-2">
+                <span><Badge tone={METHOD_TONE(r.method)}>{r.method}</Badge></span>
+                <span className="font-mono text-[0.8rem] [overflow-wrap:anywhere]">{r.path}
+                  {r.declared && <span className="block text-[0.7rem] text-faint sm:ml-3 sm:inline" title="The router this handler belongs to is mounted under a prefix">written as {r.declared}</span>}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+/** Pages: one file each, so a plain two-column list. */
+function PageTable({ routes }: { routes: Facts["routes"] }) {
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-sm">
-        <thead><tr className="text-left text-xs text-faint"><th className="py-2 pr-3">Method</th><th className="py-2 pr-3">Path</th><th className="py-2">File</th></tr></thead>
+        <thead><tr className="text-left text-xs text-faint"><th className="py-2 pr-4 font-normal">Address</th><th className="py-2 font-normal">File</th></tr></thead>
         <tbody className="divide-y divide-line">
           {routes.map((r, i) => (
             <tr key={i}>
-              <td className="py-2 pr-3"><Badge tone={r.method === "GET" || r.method === "PAGE" ? "low" : r.method === "DELETE" ? "high" : r.method === "BOT" ? "good" : "medium"}>{r.method}</Badge></td>
-              <td className="break-all py-2 pr-3 font-mono text-[0.8rem]">{r.path}
-                {r.declared && <span className="block text-[0.7rem] text-faint" title="The router this handler belongs to is mounted under a prefix">written as {r.declared}</span>}</td>
+              <td className="py-2 pr-4 font-mono text-[0.8rem] [overflow-wrap:anywhere]">{r.path}</td>
               <td className="py-2"><FileLink path={r.file} /></td>
             </tr>
           ))}
@@ -46,11 +76,11 @@ export function BackendTab({ facts }: { facts: Facts }) {
   return (
     <div className="space-y-6">
       <StackStrip facts={facts} cats={BACKEND_CATS} />
-      <Panel kicker="Endpoints" title={api.length ? `${api.length} found in the code` : "Endpoints"} right={<SourceTag kind="code" />}>
-        {api.length ? <RouteTable routes={api.slice(0, 150)} /> : <Empty>No server routes were detected automatically (supported: Next.js, Express/Fastify/Hono, FastAPI, Flask, Django, Go, Telegram bot commands). The AI explanation reads the code directly.</Empty>}
+      <Panel title={api.length ? `${api.length} ${api.length === 1 ? "endpoint" : "endpoints"} found in the code` : "Endpoints"} right={<SourceTag kind="code" />}>
+        {api.length ? <RouteTable routes={api.slice(0, 150)} /> : <Empty>No server routes were detected automatically. Blueprint reads Next.js, Express, Fastify, Hono, NestJS, FastAPI, Flask, Django, Go, Spring, ASP.NET Core, Rails, Laravel and Telegram bot commands. The AI explanation reads the code directly.</Empty>}
       </Panel>
       {facts.env.length > 0 && (
-        <Panel kicker="Configuration" title="Environment variables" right={<SourceTag kind="code" />}>
+        <Panel title="Environment variables" right={<SourceTag kind="code" />}>
           <p className="mb-3 text-sm text-muted">Settings the app reads from its environment. Ones that look like secrets are marked; their values belong in the host&apos;s secret settings, never in the repository.</p>
           <ul className="grid gap-2 sm:grid-cols-2">
             {facts.env.slice(0, 60).map((e) => (
@@ -121,9 +151,9 @@ export function FrontendTab({ facts }: { facts: Facts }) {
   return (
     <div className="space-y-6">
       <StackStrip facts={facts} cats={FRONTEND_CATS} />
-      <Panel kicker="Screens" title={pages.length ? `${pages.length} pages found` : "Screens"} right={<SourceTag kind="code" />}>
-        {pages.length ? <RouteTable routes={pages.slice(0, 150)} />
-          : <Empty>{hasFrontend ? "No file-based page routes were detected (common for single-page apps, mobile apps and React Router). The AI explanation reads the components directly." : "This project doesn't appear to have a web frontend."}</Empty>}
+      <Panel title={pages.length ? `${pages.length} ${pages.length === 1 ? "page" : "pages"} found in the code` : "Pages"} right={<SourceTag kind="code" />}>
+        {pages.length ? <PageTable routes={pages.slice(0, 150)} />
+          : <Empty>{hasFrontend ? "No pages were detected. Blueprint reads Next.js, React Router, Vue Router, Angular, SvelteKit, Nuxt, Remix and TanStack Router; mobile apps and hand-made routing aren't covered. The AI explanation reads the components directly." : "This project doesn't appear to have a web frontend."}</Empty>}
       </Panel>
       <AiBlock section="frontend" intro="Explain how the UI is organised: screens, key components, state, how data is fetched, and how it's styled.">
         {(d) => (

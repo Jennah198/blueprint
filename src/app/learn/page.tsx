@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Inline } from "@/components/ui";
 
 export const metadata: Metadata = {
   title: "How to read a codebase",
@@ -55,11 +56,11 @@ export default function LearnPage() {
         does this trust, and what if that trust is wrong? These ten habits cover most real-world incidents in student and
         startup projects.
       </p>
-      <dl className="mt-8 grid gap-4 sm:grid-cols-2">
+      <dl className="mt-8 grid gap-x-8 sm:grid-cols-2">
         {SECURITY.map((s) => (
-          <div key={s.t} className="rounded-xl border border-line bg-paper/80 p-4">
-            <dt className="text-sm font-medium text-chalk">{s.t}</dt>
-            <dd className="mt-2 text-sm leading-relaxed text-muted">{s.d}</dd>
+          <div key={s.t} className="border-t border-line py-5">
+            <dt className="text-[15px] font-medium text-chalk">{s.t}</dt>
+            <dd className="mt-2 text-sm leading-6 text-muted"><Inline text={s.d} /></dd>
           </div>
         ))}
       </dl>

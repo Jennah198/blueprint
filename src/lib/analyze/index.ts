@@ -55,6 +55,7 @@ function keyFileReason(path: string): string {
   if (/docker|compose|vercel|netlify|fly\.toml|render\.yaml|procfile/.test(name)) return "How it's deployed / run";
   if (/\.github\/workflows/.test(p)) return "CI pipeline";
   if (/schema\.prisma|\.sql$|migrations?\/|models?(\.|\/)|entities/.test(p)) return "Data model";
+  if (/\.(jsx|tsx|vue|svelte)$/.test(name) && /routes?\/|pages?\/|views?\//.test(p)) return "Page";
   if (/routes?|router|controllers?|api\/|handlers?|urls\.py|endpoints/.test(p)) return "HTTP endpoints";
   if (/(^|\/)(app|main|server|index|manage|wsgi|asgi|bot|__main__)\.\w+$/.test(p)) return "Entry point";
   if (/middleware|proxy|auth|security/.test(p)) return "Request handling / auth";

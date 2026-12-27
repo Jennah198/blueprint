@@ -10,7 +10,7 @@ import { EXAMPLES } from "@/lib/examples";
 
 const FEATURES = [
   { t: "Building blocks", d: "Every framework, database and service the project uses, each with a line on what it is." },
-  { t: "Architecture diagrams", d: "How the parts connect, drawn from the code, plus one request traced through the system." },
+  { t: "Architecture diagrams", d: "How the parts connect, which folders use which, and one request traced through the system, drawn from the code." },
   { t: "Backend and frontend", d: "Routes and endpoints, pages and components, and how they're layered." },
   { t: "Schema", d: "Entity-relationship diagrams read from Prisma, Drizzle, TypeORM, Sequelize, Mongoose, SQL, Django, SQLAlchemy, GORM, JPA, Entity Framework, Rails or Laravel." },
   { t: "Decisions", d: "Why it was built this way: the choices, the alternatives and what each trade-off costs." },
@@ -46,12 +46,19 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
             then the reasons behind it and practice explaining it in an interview.
           </p>
           <div className="mt-8 max-w-xl"><RepoForm autoFocus /></div>
-          <p className="mt-6 flex flex-wrap gap-x-4 gap-y-2 text-[13px] text-faint">
-            <span>Try</span>
-            {EXAMPLES.slice(0, 3).map((e) => (
-              <Link key={e.repo} href={`/r/${e.repo}`} title={e.note} className="font-mono text-muted transition-colors duration-150 hover:text-chalk">{e.repo.split("/")[1]}</Link>
-            ))}
-          </p>
+          <div className="mt-6 max-w-xl">
+            <p className="text-[13px] text-faint">Or try one of these</p>
+            <ul className="mt-2 flex flex-wrap gap-2">
+              {EXAMPLES.slice(0, 3).map((e) => (
+                <li key={e.repo}>
+                  <Link href={`/r/${e.repo}`} title={e.note}
+                    className="inline-flex h-8 items-center rounded-md border border-line bg-paper px-2.5 font-mono text-[12px] text-muted transition-colors duration-150 hover:border-line-strong hover:text-chalk">
+                    <span className="text-faint">{e.repo.split("/")[0]}/</span>{e.repo.split("/")[1]}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
         </div>
         <HeroSheet />
       </section>

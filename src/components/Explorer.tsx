@@ -12,7 +12,7 @@ import { AskTab, InterviewTab } from "./tabs/Learn";
 import { installHref, signInHref, useAuth } from "./Auth";
 import { Check, Link2 } from "lucide-react";
 import { rememberVisit } from "@/lib/memory";
-import { btnPrimary, btnSecondary, RepoContext, TitleBlock } from "./ui";
+import { btnPrimary, btnQuiet, btnSecondary, RepoContext, TitleBlock } from "./ui";
 
 export const TABS = [
   { id: "overview", label: "Overview" },
@@ -59,9 +59,12 @@ export function Explorer({ owner, repo, preview = null }: { owner: string; repo:
   useEffect(load, [load]);
 
   useEffect(() => {
-    const fromHash = () => {
+    const fromHash = (e?: Event) => {
       const h = window.location.hash.slice(1);
-      if (TABS.some((t) => t.id === h)) setTab(h as TabId);
+      if (!TABS.some((t) => t.id === h)) return;
+      setTab(h as TabId);
+      // a link inside the page (the Overview counts) opened another tab: bring its top into view
+      if (e) requestAnimationFrame(() => document.getElementById("tab-top")?.scrollIntoView({ block: "nearest" }));
     };
     fromHash();
     window.addEventListener("hashchange", fromHash);
@@ -120,8 +123,8 @@ export function Explorer({ owner, repo, preview = null }: { owner: string; repo:
             </h1>
             {r.description && <p className="mt-3 leading-7 text-muted">{r.description}</p>}
           </div>
-          <div className="flex w-64 flex-col items-stretch gap-2">
-          <TitleBlock className="w-64" rows={[
+          <div className="flex w-full flex-col items-stretch gap-1 sm:w-64">
+          <TitleBlock className="w-full" rows={[
             ["Stars", <span key="s" className="tabular-nums">{r.stars.toLocaleString("en-US")}</span>],
             ["Files", <span key="f" className="tabular-nums">{facts.totals.files.toLocaleString("en-US")}</span>],
             ["License", r.license ?? "none"],
@@ -159,7 +162,12 @@ export function Explorer({ owner, repo, preview = null }: { owner: string; repo:
           </div>
         )}
 
-        <TabBar tab={tab} go={go} />
+        <TabBar tab={tab} go={go} counts={{
+          backend: facts.routes.filter((x) => x.kind !== "page").length,
+          frontend: facts.routes.filter((x) => x.kind === "page").length,
+          data: facts.dataModel.entities.length,
+          security: facts.security.findings.length,
+        }} />
 
         <div className="mt-8" role="tabpanel">
           {tab === "overview" && <OverviewTab facts={facts} />}
@@ -221,17 +229,17 @@ function Loading({ owner, repo, preview }: { owner: string; repo: string; previe
 function CopyLink() {
   const [done, setDone] = useState(false);
   return (
-    <button type="button" className={`${btnSecondary} justify-center`} onClick={async () => {
+    <button type="button" className={`${btnQuiet} justify-center self-end`} onClick={async () => {
       try { await navigator.clipboard.writeText(window.location.href); setDone(true); setTimeout(() => setDone(false), 2000); } catch { /* clipboard blocked: nothing to do */ }
     }}>
-      {done ? <Check size={15} strokeWidth={1.5} aria-hidden /> : <Link2 size={15} strokeWidth={1.5} aria-hidden />}
+      {done ? <Check size={14} strokeWidth={1.5} aria-hidden /> : <Link2 size={14} strokeWidth={1.5} aria-hidden />}
       <span aria-live="polite">{done ? "Link copied" : "Copy link"}</span>
     </button>
   );
 }
 
 /** The section tabs. On a narrow screen they scroll sideways; a fade at either edge says more tabs are hidden there. */
-function TabBar({ tab, go }: { tab: TabId; go: (t: TabId) => void }) {
+function TabBar({ tab, go, counts }: { tab: TabId; go: (t: TabId) => void; counts: Partial<Record<TabId, number>> }) {
   const ref = useRef<HTMLElement>(null);
   const [edges, setEdges] = useState({ left: false, right: false });
   useEffect(() => {
@@ -254,8 +262,9 @@ function TabBar({ tab, go }: { tab: TabId; go: (t: TabId) => void }) {
           {TABS.map((t) => (
             <li key={t.id}>
               <button role="tab" aria-selected={tab === t.id} onClick={() => go(t.id)}
-                className={`-mb-px h-11 border-b px-3 text-sm transition-colors duration-150 ${tab === t.id ? "border-chalk text-chalk" : "border-transparent text-muted hover:text-chalk"}`}>
+                className={`-mb-px flex h-11 items-center gap-1.5 border-b-2 px-3 text-sm transition-colors duration-150 ${tab === t.id ? "border-chalk text-chalk" : "border-transparent text-muted hover:text-chalk"}`}>
                 {t.label}
+                {!!counts[t.id] && <span className="font-mono text-[11px] tabular-nums text-faint">{counts[t.id]}</span>}
               </button>
             </li>
           ))}
