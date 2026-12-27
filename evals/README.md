@@ -20,8 +20,15 @@ lists any extra tables found, which usually means test data was mistaken for the
 names a technology the project doesn't use (`mustNotSay`), and whether a question about the repo read and
 cited the file that holds the answer (`askSource`).
 
-Results go to `results/`. Use your own Groq key for AI runs: the free tier counts tokens per minute and per
-day, and a full run is about 30 requests.
+Results go to `results/`. A full AI run is about 30 requests. Groq counts its free limits per account, not per
+key, so a run on the site's Groq account uses up the live site's free AI for the day. Run AI tests on another
+service instead:
+
+```bash
+EVAL_PROVIDER=gemini EVAL_KEY=... GITHUB_TOKEN=... npm run eval:ai    # or openai / anthropic; EVAL_MODEL to pick a model
+```
+
+Without `EVAL_MODEL`, the model the site recommends for that key is used. The service and model are saved in the summary.
 
 ## Results so far (26 Dec 2026)
 

@@ -3,11 +3,13 @@
  *
  *   LIVE=1 GITHUB_TOKEN=... npx vitest run tests/eval.live.test.ts            facts only (free)
  *   LIVE=1 EVAL_AI=1 GROQ_API_KEY=... GITHUB_TOKEN=... npx vitest run ...     facts + AI (spends Groq requests)
+ *   EVAL_PROVIDER=gemini EVAL_KEY=... (or openai / anthropic)                  AI on another service instead
  *
  * Results are written to evals/results/ so changes can be compared over time.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { expect, test } from "vitest";
+import { testProvider } from "./test-provider";
 import { buildFacts, type Facts } from "@/lib/analyze";
 import { fetchSnapshot } from "@/lib/github";
 import { chat, explainSection } from "@/lib/llm/run";
@@ -42,7 +44,7 @@ function factChecks(c: Case, f: Facts) {
 }
 
 test("test set", async () => {
-  const p = { id: "free" as const, key: process.env.GROQ_API_KEY ?? "", model: "openai/gpt-oss-120b" };
+  const p = await testProvider();
   const withAi = process.env.EVAL_AI === "1" && !!p.key;
   const rows: Record<string, unknown>[] = [];
   for (const c of cases.filter((x) => !only || only.includes(x.repo))) {
@@ -80,7 +82,7 @@ test("test set", async () => {
   }
   mkdirSync("evals/results", { recursive: true });
   const summary = {
-    at: new Date().toISOString(), withAi, cases: rows.length,
+    at: new Date().toISOString(), withAi, ...(withAi ? { service: `${p.id === "free" ? "groq" : p.id}:${p.model}` } : {}), cases: rows.length,
     facts: rows.reduce((a, r) => { const [x, y] = String(r.facts).split("/").map(Number); return [a[0] + x, a[1] + y]; }, [0, 0]).join("/"),
     ...(withAi ? {
       aiRuns: rows.filter((r) => !r.aiError).length,

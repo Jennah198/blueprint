@@ -1,4 +1,5 @@
 import { test } from "vitest";
+import { testProvider } from "./test-provider";
 import { fetchSnapshot } from "@/lib/github";
 import { buildFacts } from "@/lib/analyze";
 import { explainSection, chat } from "@/lib/llm/run";
@@ -10,7 +11,7 @@ test(`AI on ${repo}`, async () => {
   const [o, n] = repo.split("/");
   const s = await fetchSnapshot(o, n);
   const f = buildFacts(s);
-  const p = { id: "free" as const, key: process.env.GROQ_API_KEY!, model: "openai/gpt-oss-120b" };
+  const p = await testProvider();
   for (const sec of sections) {
     const t = Date.now();
     const out = await explainSection(sec, f, s.files, p);
