@@ -120,7 +120,7 @@
     },
     {
       "repo": "eddycjy/go-gin-example",
-      "kind": "Go + Gin with route groups, MySQL schema in a .sql file",
+      "kind": "Go + Gin with route groups and GORM models, plus the same tables in a MySQL .sql dump (the models are kept, with the dump's table names)",
       "stack": [
         "Gin"
       ],
@@ -130,9 +130,9 @@
         "PUT /api/v1/articles/:id"
       ],
       "entities": [
-        "blog_article",
-        "blog_auth",
-        "blog_tag"
+        "Article",
+        "Auth",
+        "Tag"
       ],
       "ai": {
         "mustNotSay": [
@@ -517,6 +517,39 @@
         ],
         "ask": "Where is the logged-in user's token kept?",
         "askSource": "src/common/jwt.service.js"
+      }
+    },
+    {
+      "repo": "gothinkster/golang-gin-realworld-example-app",
+      "kind": "Go + Gin + GORM: route groups created in main and handed to Register functions in other packages; gorm.Model structs with relations",
+      "stack": [
+        "Gin",
+        "GORM"
+      ],
+      "routes": [
+        "POST /api/users/login",
+        "GET /api/articles/feed",
+        "DELETE /api/articles/:slug/comments/:id",
+        "PUT /api/user",
+        "GET /api/tags"
+      ],
+      "entities": [
+        "ArticleModel",
+        "ArticleUserModel",
+        "FavoriteModel",
+        "TagModel",
+        "CommentModel",
+        "UserModel",
+        "FollowModel"
+      ],
+      "ai": {
+        "mustNotSay": [
+          "Django",
+          "Express",
+          "Prisma"
+        ],
+        "ask": "How is a user's password checked at login?",
+        "askSource": "users/models.go"
       }
     }
   ]

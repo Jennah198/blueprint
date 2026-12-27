@@ -373,6 +373,50 @@ function sequelize(file: string, text: string, model: DataModel) {
   }
 }
 
+/** GORM (Go): structs that embed gorm.Model or carry gorm:"..." tags. */
+function gorm(file: string, text: string, model: DataModel, files: Record<string, string>) {
+  const structs = new Map<string, string>();
+  // every struct of the Go files that use gorm, so a field typed as another model is seen as a relation
+  for (const [p, t] of Object.entries(files)) {
+    if (!p.endsWith(".go") || !/gorm/.test(t)) continue;
+    for (const m of t.matchAll(/type\s+(\w+)\s+struct\s*\{/g)) structs.set(m[1], matchBlock(t, m.index! + m[0].length - 1) ?? "");
+  }
+  // a struct embedded by name (a line that is just "Model") lends its fields to the one embedding it
+  const embedded = (body: string) => [...body.matchAll(/^\s*(?:(\w+)\.)?([A-Z]\w*)\s*(?:`[^`]*`)?\s*$/gm)]
+    .filter((e) => e[1] !== "gorm").map((e) => e[2]).filter((n) => structs.has(n));
+  const isModel = (body: string, depth = 0): boolean => /^\s*gorm\.Model\b/m.test(body) || /`[^`]*gorm:"/.test(body)
+    || (depth < 3 && embedded(body).some((n) => isModel(structs.get(n)!, depth + 1)));
+  const bases = new Set([...structs.values()].flatMap((b) => embedded(b)));
+  for (const m of text.matchAll(/type\s+(\w+)\s+struct\s*\{/g)) {
+    const name = m[1];
+    const body = structs.get(name) ?? matchBlock(text, m.index! + m[0].length - 1) ?? "";
+    if (!isModel(body) || bases.has(name)) continue;
+    const fields: Field[] = [];
+    const own = [...embedded(body).map((n) => (structs.get(n) ?? "").slice(1, -1)), body.slice(1, -1)].join("\n");
+    if (/^\s*gorm\.Model\b/m.test(body)) fields.push({ name: "ID", type: "uint", pk: true }, { name: "CreatedAt", type: "time.Time" }, { name: "UpdatedAt", type: "time.Time" }, { name: "DeletedAt", type: "gorm.DeletedAt", nullable: true });
+    for (const line of own.split("\n")) {
+      const f = line.trim().match(/^([A-Z]\w*)\s+(\*?\[?\]?\*?[\w.]+)\s*(`[^`]*`)?/);
+      if (!f) continue;
+      const [, fname, rawType, tag = ""] = f;
+      if (/gorm:"-"/.test(tag)) continue;
+      const bare = rawType.replace(/^[*[\]]+/, "").replace(/^\w+\./, "");
+      const target = structs.has(bare) && isModel(structs.get(bare)!) ? bare : undefined;
+      if (target) {
+        const many = rawType.includes("[]");
+        model.relations.push({ from: name, to: target, label: fname, cardinality: many ? (/many2many/.test(tag) ? "many-to-many" : "one-to-many") : "many-to-one" });
+        continue;
+      }
+      fields.push({ name: fname, type: rawType, pk: /primaryKey|primary_key/.test(tag) || (fname === "ID" && !fields.some((x) => x.pk)), unique: /unique/.test(tag), nullable: rawType.startsWith("*") || /\bsql\.Null/.test(rawType) });
+    }
+    // AuthorID next to an Author field of a model type: a foreign key
+    for (const r of model.relations.filter((x) => x.from === name && x.cardinality === "many-to-one")) {
+      const fk = fields.find((x) => x.name === `${r.label}ID`);
+      if (fk) fk.fk = r.to;
+    }
+    model.entities.push({ name, fields, source: file });
+  }
+}
+
 /** Entity Framework: the DbSet<T> properties of a DbContext name the entities; their classes give the fields. */
 function efcore(file: string, text: string, model: DataModel, files: Record<string, string>) {
   const sets = [...text.matchAll(/DbSet<\s*(\w+)\s*>\s+(\w+)/g)];
@@ -433,7 +477,22 @@ export function extractDataModel(files: Record<string, string>): DataModel {
     else if (file.endsWith(".php") && /Schema::create\(/.test(text)) laravel(file, text, model);
     else if (/\.(java|kt)$/.test(file) && /@Entity\b/.test(text)) jpa(file, text, model);
     else if (file.endsWith(".cs") && /DbSet<\s*\w+\s*>/.test(text)) efcore(file, text, model, files);
+    else if (file.endsWith(".go") && !/_test\.go$/.test(file) && /gorm\.Model|gorm:"|"[^"\n]*\/gorm"/.test(text)) gorm(file, text, model, files);
     if (model.entities.length > before) model.sources.push(file);
+  }
+  // A plain SQL file next to ORM models usually describes the same tables (a dump in docs/, say): keep the
+  // models, which say more, and drop the SQL table that matches one by name (articles, blog_article, Article).
+  const snake = (n: string) => n.replace(/(Model|Entity)$/, "").replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
+  const fromCode = model.entities.filter((e) => !e.source.endsWith(".sql"));
+  if (fromCode.length) {
+    const namesOf = (e: Entity) => { const b = snake(e.name); return [b, `${b}s`, `${b}es`, b.replace(/y$/, "ies"), (e.table ?? "").toLowerCase()].filter(Boolean); };
+    const twin = (t: string) => { const l = t.toLowerCase(); return fromCode.find((e) => namesOf(e).some((n) => l === n || l.endsWith(`_${n}`))); };
+    model.entities = model.entities.filter((e) => {
+      if (!e.source.endsWith(".sql")) return true;
+      const m = twin(e.name);
+      if (m) m.table ??= e.name; // the model keeps the real table name
+      return !m;
+    });
   }
   // one entity per name (first definition wins)
   const byName = new Map<string, Entity>();

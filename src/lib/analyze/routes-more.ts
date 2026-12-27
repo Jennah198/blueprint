@@ -440,3 +440,38 @@ export function fileRouterPage(file: string, remix: boolean): Route | null {
   }
   return null;
 }
+
+// ---- Go: route groups handed to another function ----------------------------------------------------
+
+/**
+ * main.go often does `articles.Register(v1.Group("/articles"))`, and the routes inside Register are
+ * relative to that group. Returns, per function name, the prefixes it was given (a function can be
+ * registered under more than one).
+ */
+export function goMounts(files: Record<string, string>): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  const put = (fn: string, prefix: string) => { const l = out.get(fn) ?? []; if (!l.includes(prefix)) l.push(prefix); out.set(fn, l); };
+  for (const [file, text] of Object.entries(files)) {
+    if (!file.endsWith(".go") || /_test\.go$/.test(file)) continue;
+    const groups = new Map<string, string>();
+    for (const g of text.matchAll(/(\w+)\s*:?=\s*(\w+)\.Group\(\s*"([^"]*)"/g)) groups.set(g[1], join(groups.get(g[2]) ?? "", g[3]));
+    // Register(v1.Group("/users")) and pkg.Register(r.Group("/x"))
+    for (const c of text.matchAll(/(?:\b\w+\.)?\b([A-Z]\w*|[a-z]\w*)\(\s*(\w+)\.Group\(\s*"([^"]*)"\s*\)\s*\)/g)) {
+      if (/^(Group|Use|Handle)$/.test(c[1])) continue;
+      put(c[1], join(groups.get(c[2]) ?? "", c[3]));
+    }
+    // Register(v1) with v1 a known group
+    for (const c of text.matchAll(/(?:\b\w+\.)?\b(\w+)\(\s*(\w+)\s*\)/g)) {
+      const prefix = groups.get(c[2]);
+      if (prefix && !/^(Group|Use|Run|len|append|Handle|Static)$/.test(c[1])) put(c[1], prefix);
+    }
+  }
+  return out;
+}
+
+/** The function a route line sits in, and the name of its router parameter: func Register(router *gin.RouterGroup). */
+export function goEnclosing(text: string, at: number): { fn: string; param: string } | null {
+  let best: { fn: string; param: string } | null = null;
+  for (const f of text.slice(0, at).matchAll(/\nfunc\s+(?:\([^)]*\)\s*)?(\w+)\s*\(\s*(\w+)\s+\*?[\w.]*(?:RouterGroup|Engine|Group|Router|Mux|ServeMux|App)\b/g)) best = { fn: f[1], param: f[2] };
+  return best;
+}

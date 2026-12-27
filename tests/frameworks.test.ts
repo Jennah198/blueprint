@@ -520,3 +520,68 @@ describe("frontend routers", () => {
     expect(pages(files)).toEqual([]);
   });
 });
+
+describe("Go", () => {
+  test("a route group handed to another function keeps its prefix; test files and trailing slashes don't add routes", () => {
+    const files = {
+      "hello.go": `func main() {
+	r := gin.Default()
+	v1 := r.Group("/api")
+	users.UsersRegister(v1.Group("/users"))
+	profiles := v1.Group("/profiles")
+	users.ProfileRegister(profiles)
+	articles.ArticlesRegister(v1.Group("/articles"))
+}`,
+      "users/routers.go": `package users
+func UsersRegister(router *gin.RouterGroup) {
+	router.POST("", UsersRegistration)
+	router.POST("/login", UsersLogin)
+}
+func ProfileRegister(router *gin.RouterGroup) {
+	router.POST("/:username/follow", ProfileFollow)
+}`,
+      "articles/routers.go": `package articles
+func ArticlesRegister(router *gin.RouterGroup) {
+	router.GET("/feed", ArticleFeed)
+	router.POST("", ArticleCreate)
+	router.POST("/", ArticleCreate)
+}`,
+      "users/unit_test.go": `func TestX(t *testing.T) { r := gin.New(); r.GET("/test", nil) }`,
+    };
+    expect(paths(files)).toEqual(["GET /api/articles/feed", "POST /api/articles", "POST /api/profiles/:username/follow", "POST /api/users", "POST /api/users/login"]);
+  });
+
+  test("GORM: gorm.Model, tags, relations, XxxID foreign keys and an embedded base struct", () => {
+    const model = extractDataModel({
+      "models/models.go": 'package models\nimport "github.com/jinzhu/gorm"\ntype Model struct {\n\tID int `gorm:"primary_key" json:"id"`\n\tCreatedOn int `json:"created_on"`\n}',
+      "models/tag.go": 'package models\nimport "github.com/jinzhu/gorm"\ntype Tag struct {\n\tModel\n\n\tName string `json:"name"`\n}',
+      "articles/models.go": `package articles
+import "gorm.io/gorm"
+type ArticleModel struct {
+	gorm.Model
+	Slug     string \`gorm:"uniqueIndex"\`
+	Author   UserModel
+	AuthorID uint
+	Tags     []TagModel \`gorm:"many2many:article_tags;"\`
+	Secret   string \`gorm:"-"\`
+}
+type UserModel struct {
+	gorm.Model
+	Bio *string
+}
+type TagModel struct {
+	gorm.Model
+	Tag string \`gorm:"uniqueIndex"\`
+}
+type ArticleSerializer struct { C *gin.Context }`,
+      "docs/sql/blog.sql": "CREATE TABLE `blog_tag` (`id` int NOT NULL, `name` varchar(100), PRIMARY KEY (`id`));",
+    });
+    expect(model.entities.map((e) => e.name).sort()).toEqual(["ArticleModel", "Tag", "TagModel", "UserModel"]);
+    expect(model.entities.filter((e) => e.table === "blog_tag")).toHaveLength(1); // the SQL dump's name is kept on the model
+    const a = model.entities.find((e) => e.name === "ArticleModel")!;
+    expect(a.fields.map((f) => `${f.name}${f.pk ? "*" : ""}${f.unique ? "!" : ""}${f.fk ? ">" + f.fk : ""}`)).toEqual(["ID*", "CreatedAt", "UpdatedAt", "DeletedAt", "Slug!", "AuthorID>UserModel"]);
+    expect(model.entities.find((e) => e.name === "UserModel")!.fields.find((f) => f.name === "Bio")!.nullable).toBe(true);
+    expect(model.entities.find((e) => e.name === "Tag")!.fields.map((f) => f.name)).toEqual(["ID", "CreatedOn", "Name"]);
+    expect(model.relations.map((r) => `${r.from}->${r.to}:${r.cardinality}`)).toEqual(["ArticleModel->UserModel:many-to-one", "ArticleModel->TagModel:many-to-many"]);
+  });
+});

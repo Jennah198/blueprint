@@ -1,5 +1,5 @@
 /** Finds the URLs an app serves, from file names (Next.js) and from route declarations in code. */
-import { aspnetRoutes, deviseModules, fileRouterPage, laravelRoutes, nestGlobalPrefix, nestRoutes, railsRoutes, spaRoutes, springContextPath, springRoutes } from "./routes-more";
+import { aspnetRoutes, deviseModules, fileRouterPage, goEnclosing, goMounts, laravelRoutes, nestGlobalPrefix, nestRoutes, railsRoutes, spaRoutes, springContextPath, springRoutes } from "./routes-more";
 
 /** `path` is the full URL path where it could be worked out; `declared` is the path as written next to the handler. */
 export type Route = { method: string; path: string; file: string; kind: "page" | "api"; declared?: string };
@@ -21,6 +21,7 @@ export function findRoutes(tree: string[], files: Record<string, string>): Route
   const springPrefix = springContextPath(files);
   const devise = deviseModules(files);
   const nestPrefix = nestGlobalPrefix(files);
+  const goFns = goMounts(files);
   const out: Route[] = [];
   const seen = new Set<string>();
   const add = (r: Route) => {
@@ -107,13 +108,20 @@ export function findRoutes(tree: string[], files: Record<string, string>): Route
       for (const r of railsRoutes(file, text, devise)) add(r);
     } else if (/(^|\/)routes\/(api|web)\.php$/.test(file)) {
       for (const r of laravelRoutes(file, text)) add(r);
-    } else if (file.endsWith(".go")) {
+    } else if (file.endsWith(".go") && !/_test\.go$/.test(file)) {
       // route groups (Gin, Echo, Fiber): v1 := r.Group("/api/v1"); v1.GET("/tags", ...)
       const groups = new Map<string, string>();
       for (const g of text.matchAll(/(\w+)\s*:?=\s*(\w+)\.Group\(\s*"([^"]*)"/g)) groups.set(g[1], joinPath(groups.get(g[2]) ?? "", g[3]));
-      for (const x of text.matchAll(/(\w+)\.(GET|POST|PUT|PATCH|DELETE|Get|Post|Put|Patch|Delete|HandleFunc|Handle)\(\s*"(\/[^"]*)"/g)) {
+      for (const x of text.matchAll(/(\w+)\.(GET|POST|PUT|PATCH|DELETE|Get|Post|Put|Patch|Delete|HandleFunc|Handle)\(\s*"(\/?[^"]*)"/g)) {
         const method = /^Handle/.test(x[2]) ? "ANY" : x[2].toUpperCase();
-        add(withPrefix({ method, path: x[3], file, kind: "api" }, groups.get(x[1])));
+        // a group passed in from elsewhere: func Register(router *gin.RouterGroup) { router.GET("/feed", ...) }
+        const enc = groups.has(x[1]) ? null : goEnclosing(text, x.index!);
+        const mounted = enc && enc.param === x[1] ? goFns.get(enc.fn) : undefined;
+        if (!x[3].startsWith("/") && !mounted && !groups.has(x[1])) continue; // "" only makes sense under a group
+        // "/feed/" and "/feed" (Gin often declares both) are one route here
+        const noSlash = (r: Route) => ({ ...r, path: r.path.length > 1 ? r.path.replace(/\/+$/, "") : r.path });
+        if (mounted?.length) for (const prefix of mounted) add(noSlash(withPrefix({ method, path: x[3], file, kind: "api" }, prefix)));
+        else add(noSlash(withPrefix({ method, path: x[3] || "/", file, kind: "api" }, groups.get(x[1]))));
       }
     }
   }
