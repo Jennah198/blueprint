@@ -19,6 +19,7 @@ export const SECRET_PATTERNS: { name: string; re: RegExp }[] = [
   { name: "Groq API key", re: /\bgsk_[A-Za-z0-9]{40,}\b/ },
   { name: "Stripe live secret key", re: /\b(sk|rk)_live_[A-Za-z0-9]{20,}\b/ },
   { name: "Google API key", re: /\bAIza[0-9A-Za-z_-]{35}\b/ },
+  { name: "Google AI Studio key", re: /\bAQ\.[A-Za-z0-9_-]{40,}/ },
   { name: "Slack token", re: /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/ },
   { name: "Telegram bot token", re: /\b\d{8,10}:AA[A-Za-z0-9_-]{33}\b/ },
   { name: "private key", re: /-----BEGIN (RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY-----/ },

@@ -21,6 +21,19 @@ describe("recognising keys", () => {
     expect(detectProvider(K.gemini)).toBe("gemini");
     expect(detectProvider("hello")).toBeNull();
   });
+  test("the newer Google AI Studio key format (AQ.) is recognised and never leaks", async () => {
+    const k = "AQ." + "Ab3_x-9".repeat(7) + "Q";
+    expect(detectProvider(k)).toBe("gemini");
+    expect(keyLooksRight("gemini", k)).toBe(true);
+    const { clean } = await import("@/lib/server/errors");
+    expect(clean(`Gemini said: bad key ${k}`)).not.toContain(k.slice(3, 20));
+    const { redact } = await import("@/lib/llm/material");
+    expect(redact(`const GEMINI = "${k}";`)).not.toContain(k.slice(3, 20));
+    const { securityScan } = await import("@/lib/analyze/security");
+    const found = securityScan([], { "src/ai.ts": `const key = "${k}";` }, new Set()).findings;
+    expect(found.some((f) => f.title.includes("Google AI Studio key"))).toBe(true);
+    expect(JSON.stringify(found)).not.toContain(k.slice(3, 20));
+  });
   test("shapes", () => {
     expect(keyLooksRight("openai", K.anthropic)).toBe(false);
     expect(keyLooksRight("gemini", "has a space in it and is long enough")).toBe(false);
@@ -88,6 +101,16 @@ describe("each service's replies are handled", () => {
   test("a model the key can't use points to Check key", async () => {
     await expect(withFetch(() => new Response('{"error":{"message":"The model `gpt-9` does not exist"}}', { status: 404 }),
       () => complete({ id: "openai", key: K.openai, model: "gpt-9" }, "s", [{ role: "user", content: "q" }], schema))).rejects.toThrow(/Check key/);
+  });
+  test("an overloaded model is tried once more, then named, with another model suggested", async () => {
+    let calls = 0;
+    await expect(withFetch(() => { calls++; return new Response('{"error":{"code":503,"message":"The model is overloaded."}}', { status: 503 }); },
+      () => complete({ id: "gemini", key: K.gemini, model: "gemini-flash-latest" }, "s", [{ role: "user", content: "q" }], schema)))
+      .rejects.toMatchObject({ code: "busy", status: 503, message: expect.stringMatching(/overloaded with gemini-flash-latest.*another model/) });
+    expect(calls).toBe(2);
+    let n = 0; // a passing overload is ridden out
+    await expect(withFetch(() => (++n === 1 ? new Response("{}", { status: 503 }) : ok()),
+      () => complete({ id: "gemini", key: K.gemini, model: "m" }, "s", [{ role: "user", content: "q" }], schema))).resolves.toEqual({ ok: true });
   });
   test("a rejected key", async () => {
     await expect(withFetch(() => new Response("{}", { status: 401 }),

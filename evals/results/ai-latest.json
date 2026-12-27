@@ -1,18 +1,35 @@
 {
   "summary": {
-    "at": "2026-12-26T11:20:00.000Z",
+    "at": "2026-12-27T12:12:32.594Z",
     "withAi": true,
-    "note": "Partial run (sections backend + security, plus one question each) to spare the site's shared Groq key. gothinkster/node-express-realworld-example-app was rate-limited and not scored.",
-    "model": "groq:openai/gpt-oss-120b",
-    "aiRuns": 2,
-    "claims": 50,
+    "service": "gemini:gemini-3-flash-preview",
+    "cases": 1,
+    "facts": "14/14",
+    "aiRuns": 1,
+    "claims": 6,
     "removed": 0,
-    "adjusted": 3,
     "wrongTechMentions": 0,
-    "askFoundExpectedFile": 2
+    "askFoundExpectedFile": 1
   },
   "rows": [
-    {"repo":"fastapi/full-stack-fastapi-template","sha":"7578e89","facts":"9/9","claims":24,"removed":0,"adjusted":2,"wrongTech":[],"ask":{"confidence":"grounded","citedExpected":true,"readExpected":true,"unverifiedCode":0}},
-    {"repo":"miguelgrinberg/microblog","sha":"a975ef6","facts":"11/11","claims":26,"removed":0,"adjusted":1,"wrongTech":[],"ask":{"confidence":"grounded","citedExpected":true,"readExpected":true,"unverifiedCode":0},"note":"after widening the auth concept; the first run read the wrong files and answered 'partial'"}
+    {
+      "repo": "gothinkster/laravel-realworld-example-app",
+      "sha": "e45c37c",
+      "facts": "14/14",
+      "missing": [],
+      "extraEntities": [],
+      "claims": 6,
+      "removed": 0,
+      "adjusted": 0,
+      "removedPct": 0,
+      "wrongTech": [],
+      "notes": [],
+      "ask": {
+        "confidence": "grounded",
+        "citedExpected": true,
+        "readExpected": true,
+        "unverifiedCode": 0
+      }
+    }
   ]
 }

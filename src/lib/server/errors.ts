@@ -18,7 +18,7 @@ export function clean(message: string): string {
     .replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, "[ip]") // IPv4
     .replace(/\b[0-9a-f]{1,4}(?::[0-9a-f]{0,4}){4,7}\b/gi, "[ip]") // IPv6
     .replace(/\b(gh[opusr]_|github_pat_|gsk_|sk-ant-|sk-)[\w-]+/g, "[secret removed]")
-    .replace(/\bAIza[0-9A-Za-z_-]{20,}/g, "[secret removed]")
+    .replace(/\bAIza[0-9A-Za-z_-]{20,}|\bAQ\.[A-Za-z0-9_-]{20,}/g, "[secret removed]")
     .slice(0, 300);
 }
 

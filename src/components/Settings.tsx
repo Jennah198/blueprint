@@ -20,7 +20,7 @@ const SERVICES: Record<Own, { name: string; short: string; cost: string; getKey:
     note: "Free, with daily limits. Fast open models (gpt-oss).",
   },
   gemini: {
-    name: "Google Gemini", short: "Gemini", cost: "Free key", getKey: "https://aistudio.google.com/apikey", placeholder: "AIza…",
+    name: "Google Gemini", short: "Gemini", cost: "Free key", getKey: "https://aistudio.google.com/apikey", placeholder: "AIza… or AQ.…",
     note: "Free tier with generous limits. On the free tier Google may use what you send to improve its products, so don't use it for private code.",
   },
   openai: {

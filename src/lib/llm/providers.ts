@@ -75,7 +75,7 @@ const tooSlow = () => new LlmError("The AI took too long to answer. Please try a
 function scrub(text: string, key: string) {
   let out = String(text ?? "").slice(0, 300);
   if (key) out = out.split(key).join("[key]");
-  return out.replace(/\b(sk-ant-|gsk_|sk-)[A-Za-z0-9_-]{8,}/g, "[key]").replace(/\bAIza[0-9A-Za-z_-]{20,}/g, "[key]");
+  return out.replace(/\b(sk-ant-|gsk_|sk-)[A-Za-z0-9_-]{8,}/g, "[key]").replace(/\bAIza[0-9A-Za-z_-]{20,}|\bAQ\.[A-Za-z0-9_-]{20,}/g, "[key]");
 }
 
 /** Pull the first JSON object out of a model reply (some models wrap it in prose or fences). */
@@ -151,7 +151,10 @@ async function compat<T>(p: Provider, system: string, messages: ChatMessage[], s
         body: body(tokens), cache: "no-store", signal: AbortSignal.timeout(Math.min(free ? 50_000 : 120_000, left)),
       });
     } catch (e) {
-      if ((e as Error)?.name === "TimeoutError") throw tooSlow();
+      if ((e as Error)?.name === "TimeoutError") {
+        if (free) throw tooSlow();
+        throw new LlmError(`${name} took too long to answer with ${p.model}. Try again, or choose a faster model in Settings.`, 504, "busy");
+      }
       throw new LlmError(`Couldn't reach ${free ? "the AI provider" : name}. Please try again.`, 502);
     }
     if (res.status === 429 || res.status === 402) {
@@ -176,6 +179,15 @@ async function compat<T>(p: Provider, system: string, messages: ChatMessage[], s
     }
     if (res.status === 401 || res.status === 403) {
       throw new LlmError(free ? "The site's AI key isn't working. Add your own key in Settings." : `That ${name} key was rejected. Check it in Settings.`, 401, "auth");
+    }
+    // overloaded (503) or a passing server error: worth one more try; then say which model was busy,
+    // since another model of the same service usually runs on different servers
+    if (res.status === 503 || res.status === 500 || res.status === 529) {
+      await res.text().catch(() => "");
+      if (attempt < 1 && Date.now() + 3_000 < deadline - 10_000) { await sleep(2_500); continue; }
+      throw new LlmError(free
+        ? "The free AI is overloaded right now. Try again in a few minutes, or add your own key in Settings."
+        : `${name} is overloaded with ${p.model} right now. Try again in a few minutes, or choose another model in Settings.`, 503, "busy");
     }
     const text = await res.text();
     if (!res.ok) {
