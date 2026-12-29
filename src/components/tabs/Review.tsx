@@ -5,7 +5,7 @@ import { Check } from "lucide-react";
 import type { Facts } from "@/lib/analyze";
 import { AiBlock } from "../AiBlock";
 import { Markdown } from "../Markdown";
-import { Badge, Empty, Evidence, FileLink, Panel, SourceTag } from "../ui";
+import { Badge, Empty, Evidence, FileLink, Inline, Panel, SourceTag } from "../ui";
 
 const sevTone = (s: string) => (s === "high" ? "high" : s === "medium" ? "medium" : s === "low" ? "low" : "info");
 
@@ -39,13 +39,13 @@ export function SecurityTab({ facts }: { facts: Facts }) {
               <li key={i} className="rounded-xl border border-line bg-paper/80 p-4">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge tone={sevTone(f.severity)}>{f.severity}</Badge>
-                  <h3 className="text-sm font-medium">{f.title}</h3>
+                  <h3 className="text-sm font-medium"><Inline text={f.title} /></h3>
                 </div>
-                <p className="mt-2 text-sm text-muted">{f.detail}</p>
+                <p className="mt-2 text-sm text-muted"><Inline text={f.detail} /></p>
                 {f.file && <p className="mt-1"><FileLink path={f.file} />{f.line ? <span className="font-mono text-[0.75rem] text-faint"> line {f.line}</span> : null}</p>}
                 <details className="mt-3 group">
                   <summary className="cursor-pointer text-xs text-muted transition-colors hover:text-chalk">Learn: why this matters</summary>
-                  <p className="mt-2 border-l-2 border-cyan/40 pl-3 text-sm leading-relaxed">{f.learn}</p>
+                  <p className="mt-2 border-l-2 border-cyan/40 pl-3 text-sm leading-relaxed"><Inline text={f.learn} /></p>
                 </details>
               </li>
             ))}
@@ -57,7 +57,7 @@ export function SecurityTab({ facts }: { facts: Facts }) {
         <Panel kicker="Good practices spotted" right={<SourceTag kind="code" />}>
           <ul className="space-y-2">
             {good.map((g, i) => (
-              <li key={i} className="flex gap-2 text-sm"><Check size={14} strokeWidth={1.5} className="mt-0.5 shrink-0 text-mint" aria-hidden /><span><strong>{g.title}</strong> <span className="text-muted">— {g.detail}</span> {g.file && <FileLink path={g.file} />}</span></li>
+              <li key={i} className="flex gap-2 text-sm"><Check size={14} strokeWidth={1.5} className="mt-0.5 shrink-0 text-mint" aria-hidden /><span><strong><Inline text={g.title} /></strong> <span className="text-muted">— <Inline text={g.detail} /></span> {g.file && <FileLink path={g.file} />}</span></li>
             ))}
           </ul>
         </Panel>
@@ -77,23 +77,23 @@ export function SecurityTab({ facts }: { facts: Facts }) {
                 <ul className="divide-y divide-line">
                   {d.risks.map((r, i) => (
                     <li key={i} className="py-3 first:pt-0 last:pb-0">
-                      <p className="flex flex-wrap items-center gap-2 text-sm"><Badge tone={sevTone(r.severity)}>{r.severity || "?"}</Badge><strong>{r.title}</strong></p>
+                      <p className="flex flex-wrap items-center gap-2 text-sm"><Badge tone={sevTone(r.severity)}>{r.severity || "?"}</Badge><strong><Inline text={r.title} /></strong></p>
                       {r.where && <p className="mt-1"><FileLink path={r.where} className="text-[0.75rem]" /></p>}
-                      <p className="mt-1 text-sm text-muted">{r.why}</p>
+                      <p className="mt-1 text-sm text-muted"><Inline text={r.why} /></p>
                       {r.evidence && <Evidence quote={r.evidence} />}
-                      {r.fix && <p className="mt-1 text-sm"><span className="text-mint">Fix:</span> {r.fix}</p>}
+                      {r.fix && <p className="mt-1 text-sm"><span className="text-mint">Fix:</span> <Inline text={r.fix} /></p>}
                     </li>
                   ))}
                 </ul>
               </Panel>
             )}
             {d.strengths.length > 0 && (
-              <Panel kicker="Done well"><ul className="space-y-1 text-sm">{d.strengths.map((s, i) => <li key={i} className="flex gap-2"><Check size={14} strokeWidth={1.5} className="mt-0.5 shrink-0 text-mint" aria-hidden />{s}</li>)}</ul></Panel>
+              <Panel kicker="Done well"><ul className="space-y-1 text-sm">{d.strengths.map((s, i) => <li key={i} className="flex gap-2"><Check size={14} strokeWidth={1.5} className="mt-0.5 shrink-0 text-mint" aria-hidden /><span><Inline text={s} /></span></li>)}</ul></Panel>
             )}
             {d.lessons.length > 0 && (
               <Panel kicker="Security lessons from this code">
                 <dl className="grid gap-4 sm:grid-cols-2">{d.lessons.map((l, i) => (
-                  <div key={i} className="rounded-lg border border-line bg-ink/40 p-3"><dt className="text-sm font-medium text-chalk">{l.concept}</dt><dd className="mt-1 text-sm text-muted">{l.explanation}</dd></div>
+                  <div key={i} className="rounded-lg border border-line bg-ink/40 p-3"><dt className="text-sm font-medium text-chalk"><Inline text={l.concept} /></dt><dd className="mt-1 text-sm text-muted"><Inline text={l.explanation} /></dd></div>
                 ))}</dl>
               </Panel>
             )}
@@ -119,13 +119,13 @@ export function DecisionsTab({ facts }: { facts: Facts }) {
             {d.decisions.map((x, i) => (
               <li key={i} className="rounded-xl border border-line bg-paper/80 p-5">
                 <div className="flex flex-wrap items-start justify-between gap-2">
-                  <h3 className="font-medium"><span className="mr-2 font-mono text-xs text-faint">ADR {String(i + 1).padStart(2, "0")}</span>{x.decision}</h3>
+                  <h3 className="font-medium"><span className="mr-2 font-mono text-xs text-faint">ADR {String(i + 1).padStart(2, "0")}</span><Inline text={x.decision} /></h3>
                   {x.confidence && <Badge tone={x.confidence === "stated" ? "good" : "plain"}>{x.confidence === "stated" ? "stated in the docs" : "inferred"}</Badge>}
                 </div>
                 <dl className="mt-3 grid gap-3 text-sm md:grid-cols-2">
-                  <div><dt className="text-faint">Why</dt><dd className="mt-1">{x.why}</dd></div>
-                  {x.tradeoff && <div><dt className="text-faint">What it costs</dt><dd className="mt-1">{x.tradeoff}</dd></div>}
-                  {x.alternatives.length > 0 && <div><dt className="text-faint">Alternatives</dt><dd className="mt-1">{x.alternatives.join(" · ")}</dd></div>}
+                  <div><dt className="text-faint">Why</dt><dd className="mt-1"><Inline text={x.why} /></dd></div>
+                  {x.tradeoff && <div><dt className="text-faint">What it costs</dt><dd className="mt-1"><Inline text={x.tradeoff} /></dd></div>}
+                  {x.alternatives.length > 0 && <div><dt className="text-faint">Alternatives</dt><dd className="mt-1"><Inline text={x.alternatives.join(" · ")} /></dd></div>}
                 </dl>
                 {x.evidence ? <Evidence quote={x.evidence} file={x.file} /> : <p className="mt-3 text-xs text-faint">No line in the code states this directly: it&apos;s the AI&apos;s reasoning from the overall setup</p>}
               </li>

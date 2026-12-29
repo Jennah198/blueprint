@@ -7,7 +7,7 @@ import { apiProgress, ApiError } from "@/lib/client";
 import { AiBlock } from "../AiBlock";
 import { Mermaid } from "../Mermaid";
 import { Markdown } from "../Markdown";
-import { Badge, btnSecondary, Panel, RepoContext, SourceTag } from "../ui";
+import { Badge, btnSecondary, Inline, Panel, RepoContext, SourceTag } from "../ui";
 
 const memo = new Map<string, Evolution>();
 const COLORS = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)", "var(--chart-5)"];
@@ -91,11 +91,11 @@ export function EvolutionTab() {
               <ol className="space-y-4">
                 {d.phases.map((p) => (
                   <li key={p.stage} className="rounded-xl border border-line bg-paper p-5">
-                    <h3 className="font-medium"><a href={`#stage-${p.stage}`} onClick={(e) => { e.preventDefault(); document.getElementById(`stage-${p.stage}`)?.scrollIntoView({ block: "center" }); }} className="mr-2 font-mono text-xs text-faint underline decoration-line-strong underline-offset-4 hover:text-chalk">Stage {p.stage}</a>{p.title}</h3>
+                    <h3 className="font-medium"><a href={`#stage-${p.stage}`} onClick={(e) => { e.preventDefault(); document.getElementById(`stage-${p.stage}`)?.scrollIntoView({ block: "center" }); }} className="mr-2 font-mono text-xs text-faint underline decoration-line-strong underline-offset-4 hover:text-chalk">Stage {p.stage}</a><Inline text={p.title} /></h3>
                     <Markdown text={p.what} className="mt-2 text-sm" />
                     <dl className="mt-3 grid gap-3 text-sm md:grid-cols-2">
-                      {p.why && <div><dt className="text-faint">Why then</dt><dd className="mt-1">{p.why}</dd></div>}
-                      {p.buildsOn && <div><dt className="text-faint">Builds on</dt><dd className="mt-1">{p.buildsOn}</dd></div>}
+                      {p.why && <div><dt className="text-faint">Why then</dt><dd className="mt-1"><Inline text={p.why} /></dd></div>}
+                      {p.buildsOn && <div><dt className="text-faint">Builds on</dt><dd className="mt-1"><Inline text={p.buildsOn} /></dd></div>}
                     </dl>
                     {p.evidence && <p className="mt-3 border-l border-line-strong pl-3 text-[13px] text-faint">Commit: <CommitLink sha={p.sha} title={p.evidence} /></p>}
                   </li>

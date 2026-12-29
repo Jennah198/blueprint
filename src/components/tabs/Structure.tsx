@@ -23,11 +23,11 @@ export function OverviewTab({ facts }: { facts: Facts }) {
           {(d) => (
             <div className="space-y-5">
               <Panel kicker="In a nutshell">
-                <p className="text-lg leading-relaxed">{d.summary}</p>
+                <p className="text-lg leading-relaxed"><Inline text={d.summary} /></p>
                 {(d.problem || d.audience) && (
                   <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
-                    {d.problem && <div><dt className="text-faint">Problem it solves</dt><dd className="mt-1">{d.problem}</dd></div>}
-                    {d.audience && <div><dt className="text-faint">Who it&apos;s for</dt><dd className="mt-1">{d.audience}</dd></div>}
+                    {d.problem && <div><dt className="text-faint">Problem it solves</dt><dd className="mt-1"><Inline text={d.problem} /></dd></div>}
+                    {d.audience && <div><dt className="text-faint">Who it&apos;s for</dt><dd className="mt-1"><Inline text={d.audience} /></dd></div>}
                   </dl>
                 )}
               </Panel>
@@ -36,7 +36,7 @@ export function OverviewTab({ facts }: { facts: Facts }) {
                   <ol className="space-y-2">
                     {d.howItWorks.map((step, i) => (
                       <li key={i} className="flex gap-3 text-sm leading-relaxed">
-                        <span className="mt-0.5 font-mono text-xs tabular-nums text-faint">{String(i + 1).padStart(2, "0")}</span><span>{step}</span>
+                        <span className="mt-0.5 font-mono text-xs tabular-nums text-faint">{String(i + 1).padStart(2, "0")}</span><span><Inline text={step} /></span>
                       </li>
                     ))}
                   </ol>
@@ -47,8 +47,8 @@ export function OverviewTab({ facts }: { facts: Facts }) {
                   <ul className="divide-y divide-line">
                     {d.stackReasons.map((s, i) => (
                       <li key={i} className="py-3 first:pt-0 last:pb-0">
-                        <p className="text-sm"><strong>{s.tech}</strong> <span className="text-muted">— {s.role}</span></p>
-                        <p className="mt-1 text-sm text-muted">{s.why}</p>
+                        <p className="text-sm"><strong>{s.tech}</strong> <span className="text-muted">— <Inline text={s.role} /></span></p>
+                        <p className="mt-1 text-sm text-muted"><Inline text={s.why} /></p>
                       </li>
                     ))}
                   </ul>
@@ -58,7 +58,7 @@ export function OverviewTab({ facts }: { facts: Facts }) {
                 <Panel kicker="Concepts to know">
                   <dl className="grid gap-4 sm:grid-cols-2">
                     {d.keyConcepts.map((c, i) => (
-                      <div key={i}><dt className="text-sm font-medium text-chalk">{c.term}</dt><dd className="mt-1 text-sm text-muted">{c.explanation}</dd></div>
+                      <div key={i}><dt className="text-sm font-medium text-chalk"><Inline text={c.term} /></dt><dd className="mt-1 text-sm text-muted"><Inline text={c.explanation} /></dd></div>
                     ))}
                   </dl>
                 </Panel>
@@ -67,7 +67,7 @@ export function OverviewTab({ facts }: { facts: Facts }) {
                 <Panel kicker="Start reading here">
                   <ol className="space-y-2">
                     {d.startHere.filter((s) => s.file).map((s, i) => (
-                      <li key={i} className="text-sm"><FileLink path={s.file} /> <span className="text-muted">— {s.why}</span></li>
+                      <li key={i} className="text-sm"><FileLink path={s.file} /> <span className="text-muted">— <Inline text={s.why} /></span></li>
                     ))}
                   </ol>
                 </Panel>
@@ -184,7 +184,7 @@ export function ArchitectureTab({ facts }: { facts: Facts }) {
             {facts.dirs.slice(0, 24).map((d) => (
               <li key={d.path} className="flex items-baseline gap-2 text-sm">
                 <span className="font-mono text-[0.8rem] text-chalk">{d.path}/</span>
-                <span className="truncate text-muted">{d.role}</span>
+                <span className="truncate text-muted"><Inline text={d.role} /></span>
                 <span className="ml-auto shrink-0 font-mono text-[0.7rem] text-faint">{d.files}</span>
               </li>
             ))}
@@ -225,7 +225,7 @@ export function ArchitectureTab({ facts }: { facts: Facts }) {
                     {d.components.map((c) => (
                       <li key={c.id} className="py-3 first:pt-0 last:pb-0">
                         <p className="text-sm"><strong>{c.name}</strong> {c.kind && <Badge>{c.kind}</Badge>}</p>
-                        <p className="mt-1 text-sm text-muted">{c.responsibility}</p>
+                        <p className="mt-1 text-sm text-muted"><Inline text={c.responsibility} /></p>
                         {c.files.length > 0 && <p className="mt-1 flex flex-wrap gap-x-3">{c.files.map((f) => <FileLink key={f} path={f} />)}</p>}
                       </li>
                     ))}
@@ -233,7 +233,7 @@ export function ArchitectureTab({ facts }: { facts: Facts }) {
                 </Panel>
               )}
               {d.tradeoffs.length > 0 && (
-                <Panel kicker="Trade-offs"><ul className="list-disc space-y-1 pl-5 text-sm">{d.tradeoffs.map((t, i) => <li key={i}>{t}</li>)}</ul></Panel>
+                <Panel kicker="Trade-offs"><ul className="list-disc space-y-1 pl-5 text-sm">{d.tradeoffs.map((t, i) => <li key={i}><Inline text={t} /></li>)}</ul></Panel>
               )}
             </div>
           );

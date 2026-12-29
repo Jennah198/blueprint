@@ -8,7 +8,7 @@ import { loadChat, saveChat } from "@/lib/memory";
 import { AiBlock } from "../AiBlock";
 import { Markdown } from "../Markdown";
 import { useSettings } from "../Settings";
-import { Badge, FileLink, Panel, RepoContext } from "../ui";
+import { Badge, FileLink, Inline, Panel, RepoContext } from "../ui";
 
 type Msg = { role: "user" | "assistant"; content: string; sources?: string[]; read?: string[]; confidence?: string; unverifiedCode?: number; removed?: number };
 type Mode = "ask" | "rederive" | "interview";
@@ -166,7 +166,7 @@ export function InterviewTab() {
       <AiBlock section="interview" intro="Get a 30-second pitch for the project and interview questions about it, from basic to deep, each with a strong model answer grounded in the code.">
         {(d) => (
           <div className="space-y-5">
-            {d.pitch && <Panel kicker="Your 30-second pitch"><p className="leading-relaxed">{d.pitch}</p></Panel>}
+            {d.pitch && <Panel kicker="Your 30-second pitch"><p className="leading-relaxed"><Inline text={d.pitch} /></p></Panel>}
             <ol className="space-y-3">
               {d.questions.map((q, i) => (
                 <li key={i} className="rounded-xl border border-line bg-paper/80 p-4">
@@ -175,11 +175,11 @@ export function InterviewTab() {
                     {q.topic && <Badge tone={q.topic === "security" ? "medium" : "plain"}>{q.topic}</Badge>}
                     {q.level && <Badge>{q.level}</Badge>}
                   </div>
-                  <p className="mt-2 font-medium">{q.question}</p>
+                  <p className="mt-2 font-medium"><Inline text={q.question} /></p>
                   <details className="mt-2">
                     <summary className="cursor-pointer text-xs text-muted transition-colors hover:text-chalk">Try answering first, then reveal a strong answer</summary>
                     <Markdown text={q.answer} className="mt-2 border-l-2 border-cyan/40 pl-3 text-sm" />
-                    {q.followUp && <p className="mt-2 text-sm text-muted"><span className="text-faint">Likely follow-up:</span> {q.followUp}</p>}
+                    {q.followUp && <p className="mt-2 text-sm text-muted"><span className="text-faint">Likely follow-up:</span> <Inline text={q.followUp} /></p>}
                   </details>
                 </li>
               ))}

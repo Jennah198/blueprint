@@ -7,7 +7,7 @@ import { ER_MAX, erDiagram } from "@/lib/diagrams";
 import { AiBlock } from "../AiBlock";
 import { Markdown } from "../Markdown";
 import { Mermaid } from "../Mermaid";
-import { Badge, Empty, Evidence, FileLink, Panel, SourceTag } from "../ui";
+import { Badge, Empty, Evidence, FileLink, Inline, Panel, SourceTag } from "../ui";
 
 const BACKEND_CATS = new Set(["Backend framework", "API style", "Auth & security", "Validation", "Messaging & queues", "Payments", "Cloud & storage", "AI / ML", "Realtime", "Bots & messaging APIs", "Scraping & automation", "Observability"]);
 const FRONTEND_CATS = new Set(["Frontend framework", "Mobile / desktop", "UI & styling", "State & data fetching"]);
@@ -143,7 +143,7 @@ export function BackendTab({ facts }: { facts: Facts }) {
                   {d.layers.map((l, i) => (
                     <li key={i} className="flex gap-3">
                       <span className="font-mono text-xs tabular-nums text-faint">{String(i + 1).padStart(2, "0")}</span>
-                      <div><p className="text-sm font-medium">{l.name}</p><p className="text-sm text-muted">{l.responsibility}</p>
+                      <div><p className="text-sm font-medium">{l.name}</p><p className="text-sm text-muted"><Inline text={l.responsibility} /></p>
                       {l.files.length > 0 && <p className="mt-1 flex flex-wrap gap-x-3">{l.files.map((f) => <FileLink key={f} path={f} />)}</p>}</div>
                     </li>
                   ))}
@@ -156,7 +156,7 @@ export function BackendTab({ facts }: { facts: Facts }) {
                   {d.endpoints.map((e, i) => (
                     <li key={i} className="py-2 text-sm first:pt-0">
                       <span className="mr-2 font-mono text-xs text-muted">{e.method}</span><span className="font-mono text-[0.8rem]">{e.path}</span>
-                      <p className="text-muted">{e.purpose} {e.file && <FileLink path={e.file} className="ml-1" />}</p>
+                      <p className="text-muted"><Inline text={e.purpose} /> {e.file && <FileLink path={e.file} className="ml-1" />}</p>
                       {e.evidence && <Evidence quote={e.evidence} />}
                     </li>
                   ))}
@@ -167,7 +167,7 @@ export function BackendTab({ facts }: { facts: Facts }) {
               <Panel kicker="Important logic">
                 <div className="space-y-4">
                   {d.logic.map((l, i) => (
-                    <div key={i}><h4 className="text-sm font-medium">{l.title}</h4><Markdown text={l.explanation} className="text-sm text-muted" />
+                    <div key={i}><h4 className="text-sm font-medium"><Inline text={l.title} /></h4><Markdown text={l.explanation} className="text-sm text-muted" />
                       {l.evidence && <Evidence quote={l.evidence} file={l.files[0]} />}
                       {l.files.length > 0 && <p className="mt-1 flex flex-wrap gap-x-3">{l.files.map((f) => <FileLink key={f} path={f} />)}</p>}</div>
                   ))}
@@ -202,14 +202,14 @@ export function FrontendTab({ facts }: { facts: Facts }) {
             {d.screens.length > 0 && (
               <Panel kicker="Screens">
                 <ul className="divide-y divide-line">{d.screens.map((s, i) => (
-                  <li key={i} className="py-2 text-sm first:pt-0"><span className="font-mono text-[0.8rem] text-chalk">{s.route}</span> <span className="text-muted">— {s.purpose}</span> {s.file && <FileLink path={s.file} className="ml-1" />}</li>
+                  <li key={i} className="py-2 text-sm first:pt-0"><span className="font-mono text-[0.8rem] text-chalk">{s.route}</span> <span className="text-muted">— <Inline text={s.purpose} /></span> {s.file && <FileLink path={s.file} className="ml-1" />}</li>
                 ))}</ul>
               </Panel>
             )}
             {d.components.length > 0 && (
               <Panel kicker="Key components">
                 <ul className="grid gap-3 sm:grid-cols-2">{d.components.map((c, i) => (
-                  <li key={i} className="rounded-lg border border-line bg-ink/40 p-3 text-sm"><p className="font-medium">{c.name}</p><p className="text-muted">{c.purpose}</p>{c.file && <FileLink path={c.file} />}</li>
+                  <li key={i} className="rounded-lg border border-line bg-ink/40 p-3 text-sm"><p className="font-medium">{c.name}</p><p className="text-muted"><Inline text={c.purpose} /></p>{c.file && <FileLink path={c.file} />}</li>
                 ))}</ul>
               </Panel>
             )}
@@ -286,7 +286,7 @@ export function DataTab({ facts }: { facts: Facts }) {
               {d.entities.length > 0 && (
                 <Panel kicker="What each entity is for">
                   <dl className="grid gap-3 sm:grid-cols-2">{d.entities.map((e, i) => (
-                    <div key={i}><dt className="text-sm font-medium text-chalk">{e.name}</dt><dd className="text-sm text-muted">{e.purpose}</dd></div>
+                    <div key={i}><dt className="text-sm font-medium text-chalk">{e.name}</dt><dd className="text-sm text-muted"><Inline text={e.purpose} /></dd></div>
                   ))}</dl>
                 </Panel>
               )}
