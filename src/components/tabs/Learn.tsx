@@ -10,7 +10,7 @@ import { Markdown } from "../Markdown";
 import { useSettings } from "../Settings";
 import { Badge, FileLink, Panel, RepoContext } from "../ui";
 
-type Msg = { role: "user" | "assistant"; content: string; sources?: string[]; read?: string[]; confidence?: string; unverifiedCode?: number };
+type Msg = { role: "user" | "assistant"; content: string; sources?: string[]; read?: string[]; confidence?: string; unverifiedCode?: number; removed?: number };
 type Mode = "ask" | "rederive" | "interview";
 const START = "start";
 const chats = new Map<string, Msg[]>();
@@ -44,10 +44,10 @@ function Chat({ mode, placeholder, suggestions, startLabel }: { mode: Mode; plac
     setFilesRead([]);
     setError(null);
     try {
-      const r = await apiProgress<{ reply: string; sources: string[]; read?: string[]; confidence: string; unverifiedCode?: number }>("/api/chat", {
+      const r = await apiProgress<{ reply: string; sources: string[]; read?: string[]; confidence: string; unverifiedCode?: number; removed?: number }>("/api/chat", {
         owner, repo, mode, allowPrivateAi: isPrivate && aiAllowed, messages: next.map(({ role, content }) => ({ role, content })),
       }, settings, (p) => { setProgress(p); if (p.stage === "reading") setFilesRead(p.files); });
-      setMsgs([...next, { role: "assistant", content: r.reply || "(no answer)", sources: r.sources, read: r.read, confidence: r.confidence, unverifiedCode: r.unverifiedCode }]);
+      setMsgs([...next, { role: "assistant", content: r.reply || "(no answer)", sources: r.sources, read: r.read, confidence: r.confidence, unverifiedCode: r.unverifiedCode, removed: r.removed }]);
     } catch (e) {
       setMsgs(msgs);
       setInput(content === START ? "" : content);
@@ -80,11 +80,12 @@ function Chat({ mode, placeholder, suggestions, startLabel }: { mode: Mode; plac
             ) : (
               <div className="max-w-full">
                 <Markdown text={m.content} className="text-sm" />
-                {(m.sources?.length || m.confidence === "not_found" || m.unverifiedCode) ? (
+                {(m.sources?.length || m.confidence === "not_found" || m.unverifiedCode || m.removed) ? (
                   <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
                     {m.confidence === "not_found" && <Badge tone="medium">not found in the code shown</Badge>}
                     {m.confidence === "partial" && <Badge tone="plain">partly answered</Badge>}
                     {!!m.unverifiedCode && <Badge tone="medium">{m.unverifiedCode === 1 ? "1 code sample isn't copied from this repo" : `${m.unverifiedCode} code samples aren't copied from this repo`}</Badge>}
+                    {!!m.removed && <Badge tone="plain">{m.removed === 1 ? "1 sentence removed: not backed by the code" : `${m.removed} sentences removed: not backed by the code`}</Badge>}
                     {m.sources?.map((s) => <FileLink key={s} path={s} />)}
                   </div>
                 ) : null}

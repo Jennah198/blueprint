@@ -23,6 +23,11 @@ ACCURACY (most important)
 - Never invent files, functions, routes, tables, libraries, numbers or behaviour. Refer to files only by exact paths from the material.
 - Keep facts and inferences apart: start an inference with "Likely" and say what it's based on.
 - Where a field asks for "evidence", copy one exact line (5-140 characters) from an excerpt that proves the claim, without the line-number prefix. Evidence is checked automatically against the files, and items whose evidence can't be found are removed, so only include what you can quote.
+- Every sentence is checked by a program against the repository. A sentence naming a technology, function, variable, route or file that isn't there is deleted, and the reader is told. So write only what you can point to.
+- Before naming anything, find it in the material. Copy code names exactly and put them in backticks. Describe what the code does, not what projects like this usually do.
+- You see only part of a large repository. Never write that something is missing ("there are no tests", "no rate limiting") unless the facts or file list show it; write "Not visible in the files I read".
+- Copy counts from the facts; never estimate. If two sources disagree, trust code over the README, and facts over both.
+- Fewer, certain statements beat a complete-looking answer.
 
 CLARITY
 - Lead with the point, then the detail. One idea per sentence. Short paragraphs.

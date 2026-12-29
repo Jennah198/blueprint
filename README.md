@@ -86,6 +86,8 @@ Browser ──► Next.js (App Router) ──► GitHub API + raw.githubusercont
   * security risks need a quoted line or a matching scanner finding, and the scanner's severity wins where they disagree
     (it read values the model never sees);
   * a decision whose evidence can't be found is kept only as "inferred", and "stated" needs a README or doc;
+  * every sentence (explanations, interview answers and chat) is searched for technologies, code names, routes, counts and
+    "there is no X" (`src/lib/llm/prose.ts`); one that isn't true of the repository is removed;
   * code samples in chat answers are checked against the files, and samples that aren't from the repo are labelled.
 
   Each answer says how many claims were checked and lists what was removed and why. Quotes are matched ignoring whitespace,

@@ -3,6 +3,7 @@ import type { Facts } from "@/lib/analyze";
 import { cleanFiles, contains, excerpt, locate, neutralize, outline, redact } from "@/lib/llm/material";
 import { buildSectionContext } from "@/lib/llm/context";
 import { SECTIONS } from "@/lib/llm/sections";
+import { cleanProse, falseClaim, known } from "@/lib/llm/prose";
 import { routeKey, verifySection } from "@/lib/llm/verify";
 import { LIMITS, spendAi } from "@/lib/server/guard";
 import { claim, peek, release } from "@/lib/server/store";
@@ -282,5 +283,49 @@ describe("owners can opt out", () => {
       delete process.env.BLOCKED_REPOS;
     }
     expect(fetched).toBe(false);
+  });
+});
+
+describe("sentences are checked, not only lists", () => {
+  const files = { "src/auth.ts": "export async function createSession(userId: string) { return db.session.create({ data: { userId } }) }", "src/auth.test.ts": "test('x')" };
+  const f = facts({
+    tree: Object.keys(files), stack: [{ id: "prisma", name: "Prisma", category: "Database" as never, what: "", evidence: [] }],
+    routes: [{ method: "POST", path: "/login", file: "src/auth.ts", kind: "api" }],
+    dataModel: { entities: [{ name: "Session", fields: [], source: "src/auth.ts" }], relations: [], sources: [] },
+  });
+  const k = known(f, files);
+  const problem = (s: string) => falseClaim(s, k).problem;
+
+  test.each([
+    "Sessions are kept in Redis so logins survive a restart.", "The `rotateToken` helper renews it.", "It then calls refreshSession() on every request.",
+    "Clients send POST /logout to end it.", "It stores 14 tables.", "There are no tests.", "Sessions live in Redis, not in cookies.",
+  ])("removed: %s", (s) => expect(problem(s)).toBeTruthy());
+  test.each([
+    "Prisma stores each session.", "`createSession` takes a `userId`.", "Clients send POST /login first.", "It doesn't use Redis.", "Redis could speed this up at scale.",
+    "Prisma was picked instead of Drizzle.", "Run `npm run dev` to start it.", "No tests cover the login route.", "This is simpler than MongoDB.", "Why not use Redis here?", "It returns `null` on failure.",
+  ])("kept: %s", (s) => expect(problem(s)).toBeNull());
+
+  test("only the false sentence goes; code blocks stay", () => {
+    const tally = { checked: 0, removed: 0, notes: [] as string[] };
+    expect(cleanProse("Prisma stores it. Redis caches it. Then `createSession` returns.\n\n- MongoDB holds logs.\n\n```ts\nconst redis = Redis()\n```", k, tally))
+      .toBe("Prisma stores it. Then `createSession` returns.\n\n```ts\nconst redis = Redis()\n```");
+    expect(tally.removed).toBe(2);
+  });
+  test("interview answers built on something false are dropped, and the reader is told", () => {
+    const raw = SECTIONS.interview.parse({ pitch: "I built it with Prisma. It scales on Kubernetes.", questions: [{ question: "Why Redis?", answer: "Redis holds the sessions." }, { question: "Where is login?", answer: "In `createSession`." }] });
+    const { data, checks } = verifySection("interview", raw, f, files);
+    expect(data.pitch).toBe("I built it with Prisma.");
+    expect(data.questions.map((q) => q.question)).toEqual(["Where is login?"]);
+    expect(checks.removed).toBe(2);
+    expect(checks.notes[0]).toContain("Kubernetes");
+  });
+  test("a route written without its mount prefix is recognised and completed", () => {
+    const g = facts({ tree: ["users.py"], routes: [{ method: "GET", path: "/api/v1/users/{user_id}", file: "users.py", kind: "api" }] });
+    const raw = SECTIONS.backend.parse({ endpoints: [{ method: "GET", path: "/users/{user_id}", purpose: "read one", file: "users.py" }, { method: "PUT", path: "/users/{user_id}", purpose: "x", file: "users.py" }] });
+    expect(verifySection("backend", raw, g, { "users.py": "x" }).data.endpoints.map((e) => `${e.method} ${e.path}`)).toEqual(["GET /api/v1/users/{user_id}"]);
+  });
+  test("a component needs a file or a place in the stack", () => {
+    const raw = SECTIONS.architecture.parse({ components: [{ id: "a", name: "Auth", files: ["src/auth.ts"] }, { id: "b", name: "Prisma client" }, { id: "c", name: "Recommendation engine" }] });
+    expect(verifySection("architecture", raw, f, files).data.components.map((c) => c.id)).toEqual(["a", "b"]);
   });
 });

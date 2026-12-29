@@ -143,13 +143,13 @@ function CheckNote({ checks }: { checks: Checks }) {
   if (!checks.checked) return null;
   const kept = checks.checked - checks.removed;
   const summary = checks.removed
-    ? `Checked against the code: ${kept} of ${checks.checked} claims confirmed, ${checks.removed} removed`
-    : `Checked against the code: all ${checks.checked} claims confirmed`;
+    ? `Checked against the code: ${kept} of ${checks.checked} checks passed, ${checks.removed} claims removed`
+    : `Checked against the code: all ${checks.checked} checks passed`;
   return (
     <details className="text-xs text-faint">
       <summary className="cursor-pointer select-none hover:text-muted">{summary}{checks.adjusted ? `, ${checks.adjusted} marked as inferred` : ""}</summary>
       <div className="mt-2 space-y-1 text-muted">
-        <p>Files, routes, tables and technologies were matched against what Blueprint read from the repository. Quoted evidence lines were found in the files. Anything that couldn&apos;t be matched was removed instead of shown.</p>
+        <p>Files, routes, tables and technologies were matched against what Blueprint read from the repository. Quoted evidence lines were found in the files. Sentences that name a technology, function, route or file that isn&apos;t there were removed too. This can&apos;t judge the reasoning itself, so check important claims in the linked files.</p>
         {checks.notes.length > 0 && <ul className="list-disc space-y-0.5 pl-4">{checks.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>}
       </div>
     </details>

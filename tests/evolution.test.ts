@@ -126,7 +126,7 @@ describe("tracing a technology to its commit", () => {
 
 describe("the AI's story", () => {
   const e = buildEvolution(history);
-  const facts = { tree: [], stack: [], routes: [], manifests: [], dataModel: { entities: [] }, security: { findings: [] } } as unknown as Facts;
+  const facts = { repo: { fullName: "o/r", description: null, topics: [] }, totals: { files: 0, readFiles: 0 }, env: [], compose: [], commits: [], languages: [], tree: [], stack: [], routes: [], manifests: [], dataModel: { entities: [] }, security: { findings: [] } } as unknown as Facts;
   test("the digest holds the facts and messages", () => {
     const d = evolutionDigest(e);
     expect(d).toMatch(/STAGE 2 \(2026-01-02 to 2026-01-03, 2 commits/);

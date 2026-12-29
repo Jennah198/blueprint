@@ -1,6 +1,8 @@
 import type { Facts } from "../analyze";
 import type { Evolution } from "../analyze/evolution";
 import { locate, redact } from "./material";
+import { cleanAnswer, known as knownIn } from "./prose";
+import { routeKey } from "./route-key";
 import type { SectionData, SectionId } from "./sections";
 
 /**
@@ -9,19 +11,15 @@ import type { SectionData, SectionId } from "./sections";
  * The model is asked to stick to the material, but asking isn't enough, so every checkable claim is
  * tested against two things we know are true: the static facts (detected stack, routes, data model,
  * scanner findings) and the file text itself (quoted evidence must really appear in the file).
- * Claims that fail are removed, or downgraded when they're still useful as an inference, and the
+ * Ordinary sentences are checked too (prose.ts). Claims that fail are removed, or downgraded when they're still useful as an inference, and the
  * reader is told how many were removed and why.
  */
 
 export type Checks = { checked: number; removed: number; adjusted: number; notes: string[] };
 
-const key = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+export { routeKey };
 
-/** /items/{id}, /items/:id and /items/[id] are the same route. */
-export function routeKey(method: string, path: string): string {
-  const p = path.trim().replace(/\/+$/, "").replace(/\{[^}]+\}|:[A-Za-z_]\w*|\[\.{0,3}[^\]]+\]|<[^>]+>/g, ":p").toLowerCase() || "/";
-  return `${method.trim().toUpperCase()} ${p}`;
-}
+const key = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 export function verifySection<K extends SectionId>(section: K, input: SectionData<K>, facts: Facts, files: Record<string, string>, evolution?: Evolution): { data: SectionData<K>; checks: Checks } {
   const checks: Checks = { checked: 0, removed: 0, adjusted: 0, notes: [] };
@@ -46,6 +44,13 @@ export function verifySection<K extends SectionId>(section: K, input: SectionDat
   const fixed = fixPathsInText(d, facts.tree);
   for (const n of fixed) { checks.checked++; checks.adjusted++; note(n); }
 
+  // Every sentence that names something which can be looked up.
+  const tally = { checked: 0, removed: 0, notes: [] as string[] };
+  const later = (stage: number) => new Set((evolution?.stages ?? []).slice(stage).flatMap((s) => s.tech).flatMap((t) => t.split(" / ")));
+  cleanAnswer(d, knownIn(facts, files, evolution), tally, section === "evolution" ? later : undefined);
+  checks.checked += tally.checked; checks.removed += tally.removed;
+  for (const n of tally.notes) note(n);
+
   switch (section) {
     case "overview": {
       const o = d as unknown as SectionData<"overview">;
@@ -60,6 +65,11 @@ export function verifySection<K extends SectionId>(section: K, input: SectionDat
     }
     case "architecture": {
       const a = d as unknown as SectionData<"architecture">;
+      // a component must have a real file, or be something the code shows the system uses
+      const seen = new Set([...facts.architecture.nodes.map((n) => n.label), ...facts.stack.map((s) => s.name), ...facts.compose.flatMap((c) => [c.name, c.image ?? ""])]
+        .flatMap((x) => x.toLowerCase().split(/[^a-z0-9]+/)).filter((w) => w.length > 3));
+      a.components = keep(a.components, (c) => c.files.length > 0 || c.kind === "client" || /\b(user|visitor|browser|client|admin)s?\b/i.test(c.name)
+        || c.name.toLowerCase().split(/[^a-z0-9]+/).some((w) => seen.has(w)), (c) => `Component "${c.name}"`, "has no file and isn't in the detected stack");
       const ids = new Set(a.components.map((c) => c.id));
       a.connections = keep(a.connections, (c) => ids.has(c.from) && ids.has(c.to), (c) => `Connection ${c.from} → ${c.to}`, "refers to a component that isn't listed");
       break;
@@ -77,12 +87,17 @@ export function verifySection<K extends SectionId>(section: K, input: SectionDat
           if (k.split(" ")[0] !== want.split(" ")[0]) return false;
           const rp = k.slice(k.indexOf(" ") + 1), wp = want.slice(want.indexOf(" ") + 1);
           if (rp === "/") return file === r.file && wp.split("/").filter(Boolean).length === 1;
+          if (file === r.file && wp !== "/" && rp.endsWith(wp)) return true; // written without the prefix it's mounted under
           return wp.endsWith(rp) && wp.length > rp.length && (!exists(file) || file === r.file);
         });
       };
       b.endpoints = keep(b.endpoints, (e) => {
         const r = routes.get(routeKey(e.method || "GET", e.path)) ?? prefixed(e.method || "GET", e.path, e.file);
-        if (r) { if (!exists(e.file)) e.file = r.file; return true; }
+        if (r) {
+          if (!exists(e.file)) e.file = r.file;
+          if (r.path.length > e.path.length && routeKey("GET", r.path).endsWith(routeKey("GET", e.path).slice(4))) e.path = r.path; // the full address
+          return true;
+        }
         const found = quoteFile(e.evidence, e.file);
         if (found) { e.file = found; return true; }
         return false;
@@ -170,6 +185,8 @@ export function verifySection<K extends SectionId>(section: K, input: SectionDat
         const stage = stages[p.stage - 1];
         if (!stage || seen.has(p.stage)) return false;
         seen.add(p.stage);
+        // nobody wrote the reason down, so it's shown as the inference it is
+        if (p.why && !/\b(likely|probably|perhaps|possibly|seems?|suggests?|may|might)\b/i.test(p.why)) p.why = `Likely: ${p.why}`;
         const quote = flat(p.evidence);
         const hit = quote.length >= 6 ? [...stage.arrivals, ...stage.notable].find((c) => flat(c.title).includes(quote)) : undefined;
         p.sha = hit?.sha ?? "";

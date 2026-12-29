@@ -5,11 +5,12 @@ import { buildSectionContext, retrieve, SYSTEM_BASE } from "./context";
 import { complete, contextBudget, type ChatMessage, type Provider } from "./providers";
 import type { OnStage } from "../server/progress";
 import { cleanFiles, locate } from "./material";
+import { cleanProse, known } from "./prose";
 import { SECTION_TASKS, SECTIONS, SHAPES, type SectionData, type SectionId } from "./sections";
 import { fixPathsInText, verifySection, type Checks } from "./verify";
 
 /** Bump when prompts or verification change, so old cached explanations aren't served as new ones. */
-export const PROMPT_VERSION = "p3";
+export const PROMPT_VERSION = "p4";
 
 /** Removes file references the model made up: only paths that exist in the repository survive. */
 export function keepRealFiles<T>(value: T, tree: Set<string>): T {
@@ -53,7 +54,10 @@ export const ChatReply = z.object({
   confidence: z.string().default(""),
 });
 /** What the browser gets: the model's cited sources (checked to exist) and, separately, the files it was shown. */
-export type ChatReplyT = z.infer<typeof ChatReply> & { read: string[]; unverifiedCode: number };
+export type ChatReplyT = z.infer<typeof ChatReply> & { read: string[]; unverifiedCode: number; /** sentences taken out because they named something that isn't in the repository */ removed: number };
+
+/** "How would I add X?" is answered with names that don't exist yet. */
+const ASKS_FOR_CHANGE = /\b(how (do|would|can|could|should|to)|add|change|implement|build|create|write|refactor|improve|fix|extend|replace|migrate|what if|suggest)\b/i;
 
 /**
  * Counts code blocks in a reply that claim to be from the repo but aren't. A block counts as found
@@ -76,6 +80,7 @@ const MODE_PROMPTS: Record<ChatMode, string> = {
   ask: `Answer the user's question about this repository like a patient senior engineer.
 - Explain how and why, not just what; quote short code snippets (in Markdown code fences) when they help.
 - Answer the question first, in one or two sentences, then explain. Keep it under 300 words unless the question needs more.
+- State only what an excerpt or the facts show. "Partial" is the honest answer when a step of your explanation isn't visible; say which.
 - Only quote code that appears in the excerpts, copied exactly. If you write illustrative code that isn't from the repo, label it "Example (not from this repo)".
 - If the excerpts don't contain the answer, say so plainly and name the files you'd look at next. Never guess.
 - "confidence": "grounded" if the code shown answers it, "partial" if partly, "not_found" if not.
@@ -119,7 +124,12 @@ export async function chat(mode: ChatMode, history: ChatMessage[], facts: Facts,
   onStage({ stage: "checking" });
   const cleaned = keepRealFiles(out, new Set(facts.tree));
   fixPathsInText(cleaned, facts.tree); // wrong paths in the answer text are corrected or flagged
+  // the conversation counts as known: the visitor may ask about something the project doesn't have
+  const tally = { checked: 0, removed: 0, notes: [] as string[] };
+  cleaned.reply = cleanProse(cleaned.reply, known(facts, files, undefined, msgs.map((m) => m.content).join("\n")), tally, { newNames: mode !== "ask" || ASKS_FOR_CHANGE.test(lastUser) });
+  if (!cleaned.reply) { cleaned.reply = "The answer I got named things that aren't in this project's code, so I'm not showing it. Try asking about a specific file or feature."; cleaned.confidence = "not_found"; }
+  else if (tally.removed && cleaned.confidence === "grounded") cleaned.confidence = "partial";
   const confidence = ["grounded", "partial", "not_found"].includes(cleaned.confidence) ? cleaned.confidence : "";
   // Sources are only what the model says it relied on (and that exist); the files it was shown are reported separately.
-  return { ...cleaned, confidence, read: used.slice(0, 8), unverifiedCode: unverifiedCodeBlocks(cleaned.reply, files) };
+  return { ...cleaned, confidence, read: used.slice(0, 8), unverifiedCode: unverifiedCodeBlocks(cleaned.reply, files), removed: tally.removed };
 }
