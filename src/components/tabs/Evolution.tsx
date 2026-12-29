@@ -3,7 +3,7 @@
 import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { Evolution, Stage } from "@/lib/analyze/evolution";
 import { flowchart } from "@/lib/diagrams";
-import { api, ApiError } from "@/lib/client";
+import { apiProgress, ApiError } from "@/lib/client";
 import { AiBlock } from "../AiBlock";
 import { Mermaid } from "../Mermaid";
 import { Markdown } from "../Markdown";
@@ -26,12 +26,17 @@ export function EvolutionTab() {
   const { owner, repo, sha } = useContext(RepoContext);
   const key = `${owner}/${repo}@${sha}`;
   const [evo, setEvo] = useState<Evolution | null>(memo.get(key) ?? null);
+  const [trace, setTrace] = useState<"" | "running" | "done" | "failed">("");
+  const tracing = trace === "running";
   const [error, setError] = useState("");
   const load = useCallback(() => {
     setError("");
-    api<{ evolution: Evolution }>("/api/evolution", { repo: `${owner}/${repo}` })
-      .then((r) => { memo.set(key, r.evolution); setEvo(r.evolution); })
-      .catch((e) => setError(e instanceof ApiError ? e.message : "Something went wrong."));
+    let shown = false;
+    // the stages come first; the commits behind them are filled in when they're found
+    const onDraft = (p: unknown) => { shown = true; setTrace("running"); setEvo((p as { evolution: Evolution }).evolution); };
+    apiProgress<{ evolution: Evolution }>("/api/evolution", { repo: `${owner}/${repo}` }, undefined, onDraft)
+      .then((r) => { memo.set(key, r.evolution); setEvo(r.evolution); setTrace((t) => t && "done"); })
+      .catch((e) => { if (shown) setTrace("failed"); else setError(e instanceof ApiError ? e.message : "Something went wrong."); });
   }, [owner, repo, key]);
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { if (!memo.has(key)) load(); }, [key, load]);
@@ -48,7 +53,7 @@ export function EvolutionTab() {
     return (
       <p className="flex items-center gap-2 rounded-xl border border-line bg-paper p-5 text-sm text-muted" aria-live="polite">
         <span className="h-3 w-3 animate-spin rounded-full border border-faint border-t-cyan" aria-hidden />
-        Going back through the history and comparing the code at each point, then finding the commits that mattered. A long history can take half a minute the first time
+        Going back through the history and comparing the code at each point
       </p>
     );
   }
@@ -67,12 +72,18 @@ export function EvolutionTab() {
         {!evo.complete && <p className="mt-2 max-w-3xl text-[13px] leading-6 text-faint">This history is too long to read every message, so the commits shown come from a sample spread over all of it. What was added at each stage doesn&apos;t depend on the sample.</p>}
         {evo.truncated && <p className="mt-2 max-w-3xl text-[13px] leading-6 text-faint">GitHub lists only part of a repository this large, so file counts are minimums and removals aren&apos;t shown.</p>}
       </div>
+      {trace && ( // stays as a line when it's done, so nothing jumps while someone reads
+        <p className="flex items-center gap-2 text-[13px] text-muted" aria-live="polite">
+          {tracing && <span className="h-3 w-3 shrink-0 animate-spin rounded-full border border-faint border-t-cyan" aria-hidden />}
+          {tracing ? "Finding the exact commit behind each addition. You can read on meanwhile" : trace === "done" ? "The commits behind each addition are in the stages below" : "The commits behind each addition couldn't be found this time"}
+        </p>
+      )}
       {evo.stages.length > 1 && <Growth evo={evo} />}
       <Replay evo={evo} />
       <ol className="space-y-4">
         {evo.stages.map((s, i) => <StageCard key={s.sha} s={s} n={i + 1} last={i === evo.stages.length - 1} />)}
       </ol>
-      <AiBlock section="evolution" intro="Tell the story behind these stages: what each one was about, why things likely came in this order, and what you can learn from it.">
+      {!tracing && <AiBlock section="evolution" intro="Tell the story behind these stages: what each one was about, why things likely came in this order, and what you can learn from it.">
         {(d) => (
           <div className="space-y-5">
             {d.story && <Panel title="The story"><Markdown text={d.story} /></Panel>}
@@ -97,7 +108,7 @@ export function EvolutionTab() {
             </div>
           </div>
         )}
-      </AiBlock>
+      </AiBlock>}
     </div>
   );
 }

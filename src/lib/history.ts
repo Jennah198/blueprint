@@ -9,8 +9,9 @@ const MAX_COMMIT_PAGES = 12;
 /**
  * The history behind a repository: every commit message (or, past 1,200 commits, a sample spread evenly over
  * the whole history that always includes the start), and the state of the code at a few points along it.
+ * onPoints gets all of that as soon as it's read, before the slower search for the commits behind it.
  */
-export async function fetchHistory(meta: RepoMeta, token?: string): Promise<History> {
+export async function fetchHistory(meta: RepoMeta, token?: string, onPoints: (h: History) => void = () => {}): Promise<History> {
   const base = `/repos/${meta.owner}/${meta.name}`;
   const page = (n: number) => gh<GhCommit[]>(`${base}/commits?per_page=${PER_PAGE}&sha=${meta.sha}&page=${n}`, token);
   const first = await ghRaw(`${base}/commits?per_page=${PER_PAGE}&sha=${meta.sha}`, token);
@@ -47,7 +48,7 @@ export async function fetchHistory(meta: RepoMeta, token?: string): Promise<Hist
   });
   const claimed = new Set<string>();
   const jobs = plans.map((p) => ({ ...p, need: p.paths.filter((x) => { const b = p.blobOf.get(x)!; if (claimed.has(b)) return false; claimed.add(b); return true; }) }));
-  await pool(jobs.filter((j) => j.need.length), 3, async (j) => {
+  await pool(jobs.filter((j) => j.need.length), 8, async (j) => {
     const read = await readFiles({ ...meta, sha: j.c.sha }, j.need, token);
     for (const [p, text] of Object.entries(read)) known.set(j.blobOf.get(p)!, text);
   });
@@ -55,14 +56,16 @@ export async function fetchHistory(meta: RepoMeta, token?: string): Promise<Hist
     commit: c, truncated: cut.has(c.sha), tree: tree.map(({ path, blob }) => ({ path, blob })),
     files: Object.fromEntries(paths.filter((p) => known.has(blobOf.get(p)!)).map((p) => [p, known.get(blobOf.get(p)!)!])),
   }));
-  return { total, commits, complete: pages <= MAX_COMMIT_PAGES, points, arrivals: await traceArrivals(meta, points, token) };
+  const history: History = { total, commits, complete: pages <= MAX_COMMIT_PAGES, points };
+  onPoints(history);
+  return { ...history, arrivals: await traceArrivals(meta, points, token) };
 }
 
 const TRACE_JOBS = 20;
 const TRACE_MS = 10_000;
 
 /**
- * Finds the commit that brought in each technology and table, by halving through the versions of the file that
+ * Finds the commit that brought in each technology and table, by narrowing down the versions of the file that
  * names it. A file that was moved is followed to its old place. Anything not certain, or not found in time, is
  * left out: the stage it arrived in is known either way.
  */
@@ -77,7 +80,7 @@ export async function traceArrivals(meta: RepoMeta, points: HistoryPoint[], toke
     if (!hit) texts.set(key, hit = readFiles({ ...meta, sha }, [path], token).then((r) => path in r ? namesIn(path, r[path]) : null).catch(() => null));
     return hit;
   };
-  await pool(toTrace(points).slice(0, TRACE_JOBS), 10, async (job) => {
+  await pool(toTrace(points).slice(0, TRACE_JOBS), TRACE_JOBS, async (job) => {
     let path = job.path, from = points[job.point].commit.sha;
     let open = [...job.tech.map((name) => ({ kind: "tech" as const, name })), ...job.tables.map((name) => ({ kind: "tables" as const, name }))];
     try {
@@ -86,17 +89,21 @@ export async function traceArrivals(meta: RepoMeta, points: HistoryPoint[], toke
         const versions = await gh<GhCommit[]>(`${base}/commits?per_page=${PER_PAGE}&sha=${from}&path=${encodeURIComponent(path)}`, token); // newest first
         if (!versions.length) return;
         const oldest = versions[versions.length - 1];
-        const start = await at(oldest.sha, path);
+        const [start, newest] = await Promise.all([at(oldest.sha, path), at(versions[0].sha, path)]);
         if (!start) return; // couldn't read it: nothing certain can be said
         const older = open.filter((x) => start[x.kind].has(x.name));
-        await pool(open.filter((x) => !start[x.kind].has(x.name)), 8, async (x) => {
+        await pool(open.filter((x) => !start[x.kind].has(x.name)), 40, async (x) => {
           let lo = 0, hi = versions.length - 1; // versions[lo] has it (checked below), versions[hi] doesn't
-          if (!(await at(versions[0].sha, path))?.[x.kind].has(x.name)) return;
+          if (!newest?.[x.kind].has(x.name)) return;
           while (hi - lo > 1) {
             if (Date.now() > stopAt) return;
-            const mid = (lo + hi) >> 1, names = await at(versions[mid].sha, path);
-            if (!names) return;
-            if (names[x.kind].has(x.name)) lo = mid; else hi = mid;
+            // three versions at a time cut the range to a quarter for the wait of one
+            const probes = [...new Set([1, 2, 3].map((q) => lo + Math.round(((hi - lo) * q) / 4)))].filter((v) => v > lo && v < hi);
+            const names = await Promise.all(probes.map((v) => at(versions[v].sha, path)));
+            if (names.some((n) => !n)) return;
+            const lacks = names.findIndex((n) => !n![x.kind].has(x.name));
+            if (lacks < 0) lo = probes[probes.length - 1];
+            else { hi = probes[lacks]; if (lacks) lo = probes[lacks - 1]; }
           }
           out.push(arrival(x, versions[lo]));
         });

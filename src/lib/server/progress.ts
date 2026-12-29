@@ -9,11 +9,13 @@ import { errorPayload } from "./guard";
  * checked against the code, so a half-written, unchecked claim never reaches the screen.
  */
 export type Stage = { stage: "reading"; files: string[] } | { stage: "waiting" } | { stage: "writing" } | { stage: "checking" };
+/** The Evolution tab's stages, computed from the code, sent before the commits behind them are found. */
+export type Draft = { stage: "draft"; evolution: unknown };
 export type OnStage = (s: Stage) => void;
 
 export const wantsProgress = (req: Request) => (req.headers.get("accept") ?? "").includes("application/x-ndjson");
 
-export function progressResponse(where: () => string, work: (send: OnStage) => Promise<unknown>): Response {
+export function progressResponse(where: () => string, work: (send: (s: Stage | Draft) => void) => Promise<unknown>): Response {
   const enc = new TextEncoder();
   const stream = new ReadableStream({
     async start(c) {

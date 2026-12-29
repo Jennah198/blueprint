@@ -107,6 +107,17 @@ describe("tracing a technology to its commit", () => {
     const found = await traceArrivals(meta, points);
     expect(Object.fromEntries(found.map((x) => [x.name, x.sha]))).toEqual({ Stripe: "v4", React: "v1" });
   });
+  test("finds the right version wherever it is in a long list", async () => {
+    for (const added of [1, 2, 37, 63, 98]) {
+      vi.stubGlobal("fetch", async (u: string) => {
+        const url = new URL(u);
+        if (url.hostname === "raw.githubusercontent.com") return new Response(Number(url.pathname.split("/")[3].slice(1)) >= added ? pkg("stripe") : pkg("react"));
+        return Response.json([...Array(100)].map((_, k) => ({ sha: `c${99 - k}`, commit: { message: "m", author: { date: at(1) } } })));
+      });
+      const found = await traceArrivals(meta, [point({ ...commit(99, "x"), sha: "c99" }, { "package.json": pkg("stripe") })]);
+      expect(found.filter((x) => x.name === "Stripe").map((x) => x.sha)).toEqual([`c${added}`]);
+    }
+  });
   test("says nothing when a version can't be read", async () => {
     serve("v3");
     expect(await traceArrivals(meta, points)).toEqual([]);
@@ -142,7 +153,9 @@ describe("reading a long history", () => {
       const len = n === 50 ? 7 : 100;
       return Response.json([...Array(len)].map((_, k) => ({ sha: `p${n}-${k}`, commit: { message: "m", author: { date: at(5000 - n * 100 - k) } } })), { headers: { link: '<https://api.github.com/x?per_page=100&page=2>; rel="next", <https://api.github.com/x?per_page=100&page=50>; rel="last"' } });
     });
-    const h = await fetchHistory({ owner: "o", name: "r", sha: "x" } as RepoMeta);
+    const early: History[] = [];
+    const h = await fetchHistory({ owner: "o", name: "r", sha: "x" } as RepoMeta, undefined, (d) => early.push(d));
+    expect(early.map((d) => [d.points.length, d.arrivals])).toEqual([[8, undefined]]); // stages first, commits after
     expect(h).toMatchObject({ total: 4907, complete: false });
     expect(h.commits[0]).toMatchObject({ sha: "p50-6", n: 0 });
     expect(h.commits.at(-1)).toMatchObject({ sha: "p1-0", n: 4906 });
