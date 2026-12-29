@@ -50,7 +50,13 @@ const COMMON = new Set(("iphone ipad ios ebay macos localhost github gitlab java
 const COMMANDS = /^(npm|npx|pnpm|yarn|bun|git|docker|pip|python3?|node|go|cargo|make|curl|cd|mix|bundle|rails|php|composer|mvn|gradle|dotnet|uv|poetry|alembic|prisma)\b/;
 const NUMBER_WORDS: Record<string, number> = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12, twenty: 20 };
 
-export type Known = { has: (word: string) => boolean; pieces: Set<string>; techs: Set<string>; facts: Facts; routes: Set<string>; partial: boolean };
+/** A file named without its folder: "compose.yml", "main.py". Paths with folders are handled in verify.ts. */
+const FILE_NAME = /(?<![\w/.@*<>{}[\]-])([\w-][\w.-]*\.(?:py|tsx?|jsx?|mjs|cjs|go|rb|php|java|kt|rs|vue|svelte|prisma|sql|ya?ml|toml|json|md|html|s?css|sh))(?![\w/(-]|\.\w)/g;
+/** "request.json" and "db.sql" are code, not files. */
+const OBJECT = /^(req|res|request|response|resp|reply|ctx|context|c|r|db|self|this|data|body|event|app|router|z)\./;
+const fileNames = (text: string) => [...text.matchAll(FILE_NAME)].map((m) => m[1]).filter((n) => !OBJECT.test(n));
+
+export type Known = { /** File names that exist or are mentioned in the code; null when that can't be known. */ fileNames: Set<string> | null; has: (word: string) => boolean; pieces: Set<string>; techs: Set<string>; facts: Facts; routes: Set<string>; partial: boolean };
 
 /** Everything that is really in the repository, as words that can be looked up. */
 export function known(facts: Facts, files: Record<string, string>, evolution?: Evolution, extra = ""): Known {
@@ -70,9 +76,12 @@ export function known(facts: Facts, files: Record<string, string>, evolution?: E
     ...facts.manifests.flatMap((m) => [m.name ?? "", ...m.deps, ...m.devDeps, ...Object.keys(m.scripts)]), ...facts.env.map((e) => e.name),
     ...facts.compose.flatMap((c) => [c.name, c.image ?? ""]), ...facts.commits.map((c) => c.message), ...facts.routes.map((x) => x.path),
     ...facts.languages.map((l) => l.name), ...facts.dataModel.entities.flatMap((e) => [e.name, e.table ?? "", ...e.fields.flatMap((x) => [x.name, x.type])])].join("\n"));
+  // a history may rightly name files that are long gone, and a cut-off tree can't prove a file is missing
+  const named = evolution || facts.totals.truncated ? null : new Set([...facts.tree.map((p) => p.slice(p.lastIndexOf("/") + 1)),
+    ...[...Object.values(files), extra, facts.readme, ...facts.commits.map((c) => c.message), ...facts.manifests.flatMap((m) => Object.values(m.scripts))].flatMap(fileNames)].map((n) => n.toLowerCase()));
   const techs = new Set(facts.stack.flatMap((s) => s.name.replace(/\s*\([^)]*\)/g, "").split(" / ").map((x) => x.trim())));
   const routes = new Set(facts.routes.flatMap((x) => [routeKey(x.method, x.path), ...(x.declared ? [routeKey(x.method, x.declared)] : [])]));
-  return { has: (w) => whole.has(w.toLowerCase()), pieces, techs, facts, routes, partial: facts.totals.readFiles < facts.totals.files };
+  return { fileNames: named, has: (w) => whole.has(w.toLowerCase()), pieces, techs, facts, routes, partial: facts.totals.readFiles < facts.totals.files };
 }
 
 const techThere = (t: Tech, k: Known) => k.techs.has(t.name) || t.proofs.some((p) => p.every((w) => k.has(w) || k.pieces.has(w)));
@@ -106,6 +115,13 @@ export function falseClaim(sentence: string, k: Known, opts: { newNames?: boolea
       const at = plain.indexOf(name);
       if (bad && !BEFORE.test(plain.slice(0, at).replace(/`$/, ""))) return { claims, problem: `names "${name}", which isn't in the code Blueprint read` };
     }
+  }
+
+  if (k.fileNames && !opts.newNames && !loose) for (const m of plain.matchAll(FILE_NAME)) {
+    const name = m[1], stem = name.replace(/\.js$/, "");
+    if (OBJECT.test(name) || (stem !== name && (/^[A-Z]/.test(stem) || k.has(stem)))) continue; // "Chart.js" is a library
+    claims++;
+    if (!k.fileNames.has(name.toLowerCase()) && !BEFORE.test(plain.slice(0, m.index).replace(/`$/, ""))) return { claims, problem: `names the file ${name}, which isn't in the repository` };
   }
 
   if (k.routes.size && !loose) for (const [, method, path] of plain.matchAll(/\b(GET|POST|PUT|PATCH|DELETE) `?(\/[\w/:{}[\]<>.-]*)/g)) {

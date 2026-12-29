@@ -41,7 +41,7 @@ export function verifySection<K extends SectionId>(section: K, input: SectionDat
   const d = structuredClone(input) as Record<string, unknown> & SectionData<K>;
 
   // File paths written inside sentences ("the entry point backend/main.py ...") are checked too.
-  const fixed = fixPathsInText(d, facts.tree);
+  const fixed = fixPathsInText(d, facts.tree, section !== "evolution"); // an old stage may really have used the other name
   for (const n of fixed) { checks.checked++; checks.adjusted++; note(n); }
 
   // Every sentence that names something which can be looked up.
@@ -220,11 +220,21 @@ export function resolvePath(mentioned: string, tree: string[]): string | null {
   return hits.length === 1 ? hits[0] : null;
 }
 
+const COMPOSE = /(?<![\w/.-])(?:docker-)?compose\.ya?ml(?![\w/-])/g;
+
+/** Docker Compose reads four spellings of its file, and models tend to write the old one. */
+function fixComposeName(text: string, tree: string[], notes: string[]): string {
+  const real = [...new Set(tree.map((p) => p.slice(p.lastIndexOf("/") + 1)).filter((n) => /^(?:docker-)?compose\.ya?ml$/.test(n)))];
+  // several spellings in use, or a text that already gives the right one ("renamed from ..."), is left alone
+  if (real.length !== 1 || [...text.matchAll(COMPOSE)].some((m) => m[0] === real[0])) return text;
+  return text.replace(COMPOSE, (m) => { notes.push(`"${m}" corrected to ${real[0]}`); return real[0]; });
+}
+
 /** Corrects (or, when it can't, flags) file paths mentioned in free text. Mutates; returns notes. */
-export function fixPathsInText(value: unknown, tree: string[]): string[] {
+export function fixPathsInText(value: unknown, tree: string[], composeName = true): string[] {
   const notes: string[] = [];
   const real = new Set(tree);
-  const fix = (text: string) => text.replace(PATH_IN_TEXT, (m: string) => {
+  const fix = (text: string) => (composeName ? fixComposeName(text, tree, notes) : text).replace(PATH_IN_TEXT, (m: string) => {
     const clean = m.replace(/^\.\//, "");
     if (real.has(clean)) return m;
     const r = resolvePath(clean, tree);

@@ -305,6 +305,22 @@ describe("sentences are checked, not only lists", () => {
     "Prisma was picked instead of Drizzle.", "Run `npm run dev` to start it.", "No tests cover the login route.", "This is simpler than MongoDB.", "Why not use Redis here?", "It returns `null` on failure.",
   ])("kept: %s", (s) => expect(problem(s)).toBeNull());
 
+  test("a file named without its folder must exist", () => {
+    const g = facts({ tree: ["src/auth.ts", "deploy/compose.md", "docker/main.yml"] });
+    const kg = known(g, { "src/auth.ts": "writeFile('report.json'); request.json" });
+    const wrong = (s: string) => falseClaim(s, kg).problem;
+    expect(wrong("The `compose.yml` starts two services.")).toContain("compose.yml");
+    expect(wrong("Login lives in auth.py.")).toContain("auth.py");
+    for (const s of ["Login lives in `auth.ts`.", "It writes report.json.", "The body comes from `request.json`.", "Chart.js draws it.", "There is no `auth.py`.", "You could add a `cache.ts`."]) expect(wrong(s)).toBeNull();
+    expect(falseClaim("Login lives in auth.py.", known(facts({ tree: ["src/auth.ts"], totals: { files: 9, readFiles: 1, truncated: true } }), {})).problem).toBeNull();
+  });
+  test("the compose file gets its real name", () => {
+    const g = facts({ tree: ["compose.yml", "compose.override.yml"] });
+    const raw = SECTIONS.interview.parse({ pitch: "The `docker-compose.yml` runs it.", questions: [{ question: "Renamed?", answer: "It went from docker-compose.yml to compose.yml." }] });
+    const { data } = verifySection("interview", raw, g, { "README.md": "docker-compose.yml" });
+    expect(data.pitch).toBe("The `compose.yml` runs it.");
+    expect(data.questions[0].answer).toBe("It went from docker-compose.yml to compose.yml.");
+  });
   test("only the false sentence goes; code blocks stay", () => {
     const tally = { checked: 0, removed: 0, notes: [] as string[] };
     expect(cleanProse("Prisma stores it. Redis caches it. Then `createSession` returns.\n\n- MongoDB holds logs.\n\n```ts\nconst redis = Redis()\n```", k, tally))
