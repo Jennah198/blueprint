@@ -52,7 +52,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
               {EXAMPLES.slice(0, 3).map((e) => (
                 <li key={e.repo}>
                   <Link href={`/r/${e.repo}`} title={e.note}
-                    className="inline-flex h-8 items-center rounded-md border border-line bg-paper px-2.5 font-mono text-[12px] text-muted transition-colors duration-150 hover:border-line-strong hover:text-chalk">
+                    className="block rounded-md border border-line bg-paper px-2.5 py-1.5 font-mono leading-[18px] text-[12px] text-muted transition-colors duration-150 hover:border-line-strong hover:text-chalk">
                     <span className="text-faint">{e.repo.split("/")[0]}/</span>{e.repo.split("/")[1]}
                   </Link>
                 </li>

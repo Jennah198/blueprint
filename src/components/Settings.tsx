@@ -220,9 +220,9 @@ export function SettingsButton() {
   const { settings, open } = useSettings();
   const label = settings.provider === "free" ? "Free AI" : `Your ${SERVICES[settings.provider].short} key`;
   return (
-    <button onClick={open} className="inline-flex h-8 shrink-0 items-center gap-2 whitespace-nowrap rounded-md border border-line px-3 text-[13px] text-muted transition-colors duration-150 hover:border-line-strong hover:text-chalk">
+    <button onClick={open} aria-label={`AI settings: ${label}`} className="inline-flex h-8 shrink-0 items-center gap-2 whitespace-nowrap rounded-md border border-line px-3 text-[13px] text-muted transition-colors duration-150 hover:border-line-strong hover:text-chalk">
       <span className={`h-1.5 w-1.5 rounded-full ${settings.provider === "free" ? "bg-mint" : "bg-cyan"}`} aria-hidden />
-      {label}
+      <span className="sm:hidden">AI</span><span className="hidden sm:inline">{label}</span>
     </button>
   );
 }

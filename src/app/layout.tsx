@@ -48,12 +48,12 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         <SettingsProvider>
           <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-chalk focus:px-3 focus:py-2 focus:text-ink">Skip to content</a>
           <header className="sticky top-0 z-30 border-b border-line bg-ink/85 backdrop-blur">
-            <div className="mx-auto flex h-14 max-w-6xl items-center gap-8 px-6">
+            <div className="mx-auto flex h-14 max-w-6xl items-center gap-4 px-4 sm:gap-8 sm:px-6">
               <Link href="/" className="flex items-center gap-2 text-[15px] font-medium">
                 <Logo /> Blueprint
               </Link>
               <nav className="flex gap-6 text-sm text-muted">
-                {admin && <Link href="/explore" className="transition-colors duration-150 hover:text-chalk">Explore</Link>}
+                {admin && <Link href="/explore" className="hidden transition-colors duration-150 hover:text-chalk sm:inline">Explore</Link>}
                 <Link href="/library" className="transition-colors duration-150 hover:text-chalk">Library</Link>
                 <Link href="/learn" className="hidden transition-colors duration-150 hover:text-chalk sm:inline">Reading a codebase</Link>
                 <Link href="/about" className="hidden transition-colors duration-150 hover:text-chalk md:inline">Privacy</Link>
@@ -67,6 +67,8 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
               <p className="max-w-xl">Facts marked from the code are computed. AI explanations can be wrong, so check the linked files.</p>
               <p className="flex flex-wrap gap-5">
                 <a href="https://nezira.work" target="_blank" rel="noopener" className="text-muted transition-colors duration-150 hover:text-chalk">Made by nezira.work</a>
+                {admin && <Link href="/explore" className="transition-colors duration-150 hover:text-chalk sm:hidden">Explore</Link>}
+                {admin && <Link href="/stats" className="transition-colors duration-150 hover:text-chalk sm:hidden">Usage</Link>}
                 <Link href="/about" className="transition-colors duration-150 hover:text-chalk">How your data is handled</Link>
                 <a href="https://github.com/Jennah198/blueprint" target="_blank" rel="noopener noreferrer" className="transition-colors duration-150 hover:text-chalk">Source</a>
               </p>
