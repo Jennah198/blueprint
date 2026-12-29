@@ -1,5 +1,6 @@
 import type { Facts } from "../analyze";
-import { locate } from "./material";
+import type { Evolution } from "../analyze/evolution";
+import { locate, redact } from "./material";
 import type { SectionData, SectionId } from "./sections";
 
 /**
@@ -22,7 +23,7 @@ export function routeKey(method: string, path: string): string {
   return `${method.trim().toUpperCase()} ${p}`;
 }
 
-export function verifySection<K extends SectionId>(section: K, input: SectionData<K>, facts: Facts, files: Record<string, string>): { data: SectionData<K>; checks: Checks } {
+export function verifySection<K extends SectionId>(section: K, input: SectionData<K>, facts: Facts, files: Record<string, string>, evolution?: Evolution): { data: SectionData<K>; checks: Checks } {
   const checks: Checks = { checked: 0, removed: 0, adjusted: 0, notes: [] };
   const note = (text: string) => { if (checks.notes.length < 8) checks.notes.push(text); };
   const exists = (p: string) => !!p && facts.tree.includes(p);
@@ -158,6 +159,26 @@ export function verifySection<K extends SectionId>(section: K, input: SectionDat
         x.confidence = "inferred"; x.evidence = ""; x.file = "";
         return changed ? "adjusted" : true;
       }, (x) => `"${x.decision}"`, "");
+      break;
+    }
+    case "evolution": {
+      const ev = d as unknown as SectionData<"evolution">;
+      const stages = evolution?.stages ?? [];
+      const flat = (t: string) => redact(t).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+      const seen = new Set<number>();
+      ev.phases = keep(ev.phases, (p) => {
+        const stage = stages[p.stage - 1];
+        if (!stage || seen.has(p.stage)) return false;
+        seen.add(p.stage);
+        const quote = flat(p.evidence);
+        const hit = quote.length >= 6 ? stage.notable.find((c) => flat(c.title).includes(quote)) : undefined;
+        p.sha = hit?.sha ?? "";
+        if (hit) { p.evidence = hit.title; return true; }
+        const had = !!p.evidence;
+        p.evidence = "";
+        return had ? "adjusted" : true; // the stage itself is real; only the quote couldn't be found
+      }, (p) => `Stage ${p.stage}`, "isn't one of the stages found in the history");
+      ev.phases.sort((a, b) => a.stage - b.stage);
       break;
     }
     case "interview":

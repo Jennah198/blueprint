@@ -93,15 +93,26 @@ function headers(token?: string): HeadersInit {
   return h;
 }
 
-async function gh<T>(path: string, token?: string): Promise<T> {
-  const res = await fetch(API + path, { headers: headers(token), cache: "no-store", signal: AbortSignal.timeout(15000) });
+export async function gh<T>(path: string, token?: string): Promise<T> {
+  return ghJson<T>(await ghRaw(path, token));
+}
+
+const slow = () => new RepoError("GitHub took too long to answer. Please try again in a moment.", 504);
+
+/** The body can time out too, after the headers arrived. */
+export async function ghJson<T>(res: Response): Promise<T> {
+  return (await res.json().catch(() => { throw slow(); })) as T;
+}
+
+export async function ghRaw(path: string, token?: string): Promise<Response> {
+  const res = await fetch(API + path, { headers: headers(token), cache: "no-store", signal: AbortSignal.timeout(15000) }).catch(() => { throw slow(); });
   if (res.status === 401 && token) throw new RepoError("Your GitHub sign-in has expired. Please sign in again.", 401);
   if (res.status === 404) throw new RepoError("Repository not found. Is it public, and is the name right?", 404);
   if (res.status === 403 || res.status === 429) {
     throw new RepoError("GitHub is rate-limiting this server right now. Try again in a few minutes.", 429);
   }
   if (!res.ok) throw new RepoError(`GitHub answered ${res.status}.`, 502);
-  return (await res.json()) as T;
+  return res;
 }
 
 // ---- which files are worth reading ---------------------------------------------------------------

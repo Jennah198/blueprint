@@ -1,4 +1,5 @@
 import type { Facts } from "../analyze";
+import { evolutionDigest, type Evolution } from "../analyze/evolution";
 import { CATALOG } from "@/lib/analyze/catalog";
 import { excerpt, isEnvFile, neutralize, redact } from "./material";
 import type { SectionId } from "./sections";
@@ -44,6 +45,7 @@ const SECTION_FILES: Record<SectionId | "ask", RegExp[]> = {
   data: [/schema\.prisma|\.sql$|migrations?\//i, /models?(\.|\/)|entities|schemas?\//i, /db|database|drizzle|typeorm|mongoose|sequelize|knex/i],
   security: [/auth|session|jwt|passport|login|middleware|proxy|security|permission|guard/i, /settings|config/i, /\.env\.example|env\.example/i, /routes?|api\//i],
   decisions: [/readme/i, /docs?\/.*\.md$|adr|decision|architecture\.md|design/i, /package\.json$|requirements|pyproject|docker|vercel\.json|config/i],
+  evolution: [/readme/i, /changelog|history\.md|roadmap/i],
   interview: [/readme/i, /(^|\/)(main|app|index|server)\.\w+$/, /routes?|api\//i, /models?|schema/i],
   ask: [],
 };
@@ -138,7 +140,13 @@ export function sectionFiles(section: SectionId, f: Facts, files: Record<string,
     .sort((a, b) => b[1] - a[1]).slice(0, 30).map(([p]) => p);
 }
 
-export function buildSectionContext(section: SectionId, f: Facts, files: Record<string, string>, budget: number): string {
+export function buildSectionContext(section: SectionId, f: Facts, files: Record<string, string>, budget: number, evolution?: Evolution): string {
+  if (section === "evolution" && evolution) {
+    // the history is the material here; the facts say what it all led to
+    const history = neutralize(redact(squeeze(evolutionDigest(evolution), Math.floor(budget * 0.7))));
+    const now = factsDigest(f, Math.floor(budget * 0.15));
+    return `<repository>\n# Project history (stages from comparing the code over time, reliable)\n${history}\n\n# The project today\n${now}\n\n# File excerpts\n${excerptFiles(sectionFiles(section, f, files), files, budget - history.length - now.length)}\n</repository>`;
+  }
   const digest = factsDigest(f, Math.floor(budget * 0.3));
   const list = neutralize(fileList(f, Math.floor(budget * 0.08)));
   const excerpts = excerptFiles(sectionFiles(section, f, files), files, budget - digest.length - list.length);

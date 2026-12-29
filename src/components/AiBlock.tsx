@@ -20,6 +20,7 @@ const LOADING_LINES: Record<SectionId, string> = {
   data: "Reading schemas and models",
   security: "Reviewing auth, secrets and input handling",
   decisions: "Looking for the reasons behind the choices",
+  evolution: "Reading how the project grew, stage by stage",
   interview: "Writing interview questions about this project",
 };
 

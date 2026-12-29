@@ -4,6 +4,7 @@ import { SECTION_IDS, type SectionId } from "@/lib/llm/sections";
 import type { Checks } from "@/lib/llm/verify";
 import { checkOrigin, errorResponse, HttpError, limitAnalyze, providerFrom, readJson, spendAi, visitor } from "@/lib/server/guard";
 import { loadFacts, loadRepo } from "@/lib/server/repo";
+import { loadEvolution } from "@/lib/server/history";
 import { refuseIfOptedOut } from "@/lib/server/optout";
 import { getSession } from "@/lib/server/session";
 import { recordAi } from "@/lib/server/stats";
@@ -64,7 +65,8 @@ async function explain(req: Request, at: { where: string }, send: OnStage) {
       const refund = await spendAi(provider, who);
       try {
         await loadFiles();
-        const { data, checks } = await explainSection(section, facts, files, provider, send);
+        const evolution = section === "evolution" ? await loadEvolution(owner, repo, onFetch, session) : undefined;
+        const { data, checks } = await explainSection(section, facts, files, provider, send, evolution);
         await recordAi("explain");
         return { data, checks, by, at: new Date().toISOString() };
       } catch (e) {

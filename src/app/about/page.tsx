@@ -9,7 +9,7 @@ export default function AboutPage() {
       <div className="mt-8 space-y-8 text-sm leading-relaxed text-muted">
         <section>
           <h2 className="text-base font-medium text-chalk">Repositories</h2>
-          <p className="mt-2">Blueprint reads public GitHub repositories through GitHub&apos;s official API and raw-file host. It reads at most about 150 of the most informative files (manifests, schemas, routes, entry points, spread across the parts of a big repo), never runs any of the code, and keeps results of public repos in a shared cache for a short time so repeat visits are fast.</p>
+          <p className="mt-2">Blueprint reads public GitHub repositories through GitHub&apos;s official API and raw-file host. It reads at most about 150 of the most informative files (manifests, schemas, routes, entry points, spread across the parts of a big repo), never runs any of the code, and keeps results of public repos in a shared cache for a short time so repeat visits are fast. The Evolution tab also reads the commit messages and compares the code at up to 8 points in its history; that result is kept for two weeks.</p>
         </section>
         <section>
           <h2 className="text-base font-medium text-chalk">Private repositories</h2>

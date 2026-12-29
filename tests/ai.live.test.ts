@@ -2,6 +2,8 @@ import { test } from "vitest";
 import { testProvider } from "./test-provider";
 import { fetchSnapshot } from "@/lib/github";
 import { buildFacts } from "@/lib/analyze";
+import { buildEvolution } from "@/lib/analyze/evolution";
+import { fetchHistory } from "@/lib/history";
 import { explainSection, chat } from "@/lib/llm/run";
 import type { SectionId } from "@/lib/llm/sections";
 
@@ -14,7 +16,7 @@ test(`AI on ${repo}`, async () => {
   const p = await testProvider();
   for (const sec of sections) {
     const t = Date.now();
-    const out = await explainSection(sec, f, s.files, p);
+    const out = await explainSection(sec, f, s.files, p, undefined, sec === "evolution" ? buildEvolution(await fetchHistory(s.meta)) : undefined);
     console.log(`\n##### ${sec} (${Date.now() - t} ms)\n` + JSON.stringify(out, null, 1).slice(0, 3500));
   }
   if (process.env.ASK) {

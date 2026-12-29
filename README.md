@@ -19,6 +19,7 @@ Built for curious people who want to understand a codebase, and for anyone who h
 | Frontend | Page routes (Next.js, React Router, Vue Router, Angular, SvelteKit, Nuxt, Remix, TanStack Router) | Screens, components, state, data fetching, styling |
 | Data | Entity-relationship diagram from Prisma, SQL, Django, SQLAlchemy/SQLModel, Mongoose, TypeORM, Drizzle, Sequelize, GORM, JPA, Entity Framework, Ecto, Rails schema.rb or Laravel migrations | What each entity is for, record lifecycle, migrations |
 | Security | Checks for leaked secrets (masked), committed `.env` files, wildcard CORS, debug mode, string-built SQL, `eval`, hard-coded secret fallbacks, weak hashing… each with a short lesson | A security review with ranked risks, fixes and lessons |
+| Evolution | Commit history, plus the whole file tree, dependency files and schemas at up to 8 points in it | The story of the build: what each stage was about, why in that order, what to copy |
 | Decisions | Commit history | Key decisions as lightweight ADRs: why, alternatives, trade-off, evidence |
 | Ask & re-derive | | Ask anything (answers cite files) · re-derive the design by answering a tutor's questions |
 | Interview prep | | 30-second pitch, likely questions with model answers, and a mock interviewer who scores you |

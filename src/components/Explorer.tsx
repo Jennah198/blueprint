@@ -8,6 +8,7 @@ import { api, ApiError } from "@/lib/client";
 import { ArchitectureTab, FilesTab, OverviewTab } from "./tabs/Structure";
 import { BackendTab, DataTab, FrontendTab } from "./tabs/Code";
 import { DecisionsTab, SecurityTab } from "./tabs/Review";
+import { EvolutionTab } from "./tabs/Evolution";
 import { AskTab, InterviewTab } from "./tabs/Learn";
 import { installHref, signInHref, useAuth } from "./Auth";
 import { Check, Link2 } from "lucide-react";
@@ -21,6 +22,7 @@ export const TABS = [
   { id: "frontend", label: "Frontend" },
   { id: "data", label: "Data" },
   { id: "security", label: "Security" },
+  { id: "evolution", label: "Evolution" },
   { id: "decisions", label: "Decisions" },
   { id: "ask", label: "Ask & re-derive" },
   { id: "interview", label: "Interview prep" },
@@ -165,6 +167,7 @@ export function Explorer({ owner, repo, preview = null }: { owner: string; repo:
           {tab === "frontend" && <FrontendTab facts={facts} />}
           {tab === "data" && <DataTab facts={facts} />}
           {tab === "security" && <SecurityTab facts={facts} />}
+          {tab === "evolution" && <EvolutionTab />}
           {tab === "decisions" && <DecisionsTab facts={facts} />}
           {tab === "ask" && <AskTab facts={facts} />}
           {tab === "interview" && <InterviewTab />}

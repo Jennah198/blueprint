@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Facts } from "../analyze";
+import type { Evolution } from "../analyze/evolution";
 import { buildSectionContext, retrieve, SYSTEM_BASE } from "./context";
 import { complete, contextBudget, type ChatMessage, type Provider } from "./providers";
 import type { OnStage } from "../server/progress";
@@ -29,18 +30,18 @@ export function keepRealFiles<T>(value: T, tree: Set<string>): T {
   return walk(value) as T;
 }
 
-export async function explainSection<K extends SectionId>(section: K, facts: Facts, rawFiles: Record<string, string>, p: Provider, onStage: OnStage = () => {}): Promise<{ data: SectionData<K>; checks: Checks }> {
+export async function explainSection<K extends SectionId>(section: K, facts: Facts, rawFiles: Record<string, string>, p: Provider, onStage: OnStage = () => {}, evolution?: Evolution): Promise<{ data: SectionData<K>; checks: Checks }> {
   // The AI and the verifier see the same text: secrets removed, prompt fence protected.
   const files = cleanFiles(rawFiles);
-  const context = buildSectionContext(section, facts, files, contextBudget(p));
+  const context = buildSectionContext(section, facts, files, contextBudget(p), evolution);
   onStage({ stage: "reading", files: [...context.matchAll(/^=== (.+?) \(/gm)].map((m) => m[1]).slice(0, 12) });
   onStage({ stage: "writing" });
   const system = `${SYSTEM_BASE}\n\nTask: ${SECTION_TASKS[section]}\n\nReturn JSON with exactly this shape (Markdown allowed inside long text fields; leave a field empty rather than guess):\n${SHAPES[section]}`;
   const raw = await complete(p, system, [{ role: "user", content: context }], SECTIONS[section] as unknown as z.ZodType<SectionData<K>>, {
-    maxTokens: section === "interview" || section === "architecture" ? 3600 : 2800,
+    maxTokens: section === "interview" || section === "architecture" || section === "evolution" ? 3600 : 2800,
   });
   onStage({ stage: "checking" });
-  return verifySection(section, keepRealFiles(raw, new Set(facts.tree)), facts, files);
+  return verifySection(section, keepRealFiles(raw, new Set(facts.tree)), facts, files, evolution);
 }
 
 export const CHAT_MODES = ["ask", "rederive", "interview"] as const;

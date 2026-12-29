@@ -29,6 +29,8 @@
   --color-rose: #b4232f;
   --color-mint: #1c7449;
   --color-violet: #5a43c2;
+  /* chart parts, in this order: checked for colour-blind readers on this theme's paper */
+  --chart-1: #1c8a55; --chart-2: #2a78d6; --chart-3: #c2410c; --chart-4: #7a4fd0; --chart-5: #b87a00;
 }
 
 html { color-scheme: light; }
@@ -51,6 +53,7 @@ html[data-theme="ink"] {
   --color-rose: #ee7468;
   --color-mint: #6fc597;
   --color-violet: #b5a5f2;
+  --chart-1: #2f9e68; --chart-2: #4d8fdb; --chart-3: #d9683a; --chart-4: #9a7be0; --chart-5: #b98526;
   color-scheme: dark;
 }
 
@@ -72,6 +75,7 @@ html[data-theme="cyanotype"] {
   --color-rose: #ff9e9e;
   --color-mint: #8be6b8;
   --color-violet: #cfc2ff;
+  --chart-1: #3fae78; --chart-2: #5a9de8; --chart-3: #e07a4a; --chart-4: #a184ea; --chart-5: #c4922e;
   color-scheme: dark;
 }
 
@@ -94,6 +98,7 @@ html[data-theme="cyanotype"] {
     --color-rose: #ee7468;
     --color-mint: #6fc597;
     --color-violet: #b5a5f2;
+    --chart-1: #2f9e68; --chart-2: #4d8fdb; --chart-3: #d9683a; --chart-4: #9a7be0; --chart-5: #b98526;
     color-scheme: dark;
   }
 }
