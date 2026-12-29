@@ -52,7 +52,7 @@ function keyFileReason(path: string): string {
   const p = path.toLowerCase();
   const name = p.split("/").pop()!;
   if (name.startsWith("readme")) return "Project description";
-  if (/package\.json|requirements|pyproject|go\.mod|cargo\.toml|gemfile|composer\.json|pubspec\.yaml|pom\.xml|build\.gradle|pipfile|setup\.py/.test(name)) return "Dependencies & scripts";
+  if (/package\.json|requirements|pyproject|go\.mod|cargo\.toml|gemfile|composer\.json|mix\.exs|pubspec\.yaml|pom\.xml|build\.gradle|pipfile|setup\.py/.test(name)) return "Dependencies & scripts";
   if (/docker|compose|vercel|netlify|fly\.toml|render\.yaml|procfile/.test(name)) return "How it's deployed / run";
   if (/\.github\/workflows/.test(p)) return "CI pipeline";
   if (/schema\.prisma|\.sql$|migrations?\/|models?(\.|\/)|entities/.test(p)) return "Data model";
@@ -66,7 +66,40 @@ function keyFileReason(path: string): string {
   return "Core code";
 }
 
-function detectStack(manifests: Manifest[], tree: string[]): StackItem[] {
+/** Folders that show, test or document a project: their dependencies aren't what the project itself is built on. */
+const SIDE = /(^|\/)(examples?|samples?|demos?|docs?|dev-docs|documentation|tests?|__tests__|e2e|fixtures?|playground|benchmarks?|fuzz|templates?)\//i;
+/** A package built with one of these, below the root, is the project's documentation site. */
+const DOC_SITES = ["@astrojs/starlight", "@docusaurus/core", "nextra", "vitepress", "vuepress"];
+const isSide = (m: Manifest) => SIDE.test(m.path) || (m.path.includes("/") && DOC_SITES.some((d) => m.deps.includes(d) || m.devDeps.includes(d)));
+/** Side folders may still add how the project is tested and built, but not what it is. */
+const SIDE_OK = new Set<Category>(["Testing", "Build & tooling"]);
+/** A server framework that is only a dev dependency serves tests or local tooling, not the app. */
+const DEV_SERVERS = new Set(["express", "fastify", "koa", "hono", "@nestjs/core"]);
+
+/** Python imports name most packages directly; these are the common ones that don't. */
+const PY_IMPORTS: Record<string, string> = { sklearn: "scikit-learn", bs4: "beautifulsoup4", dotenv: "python-dotenv", jwt: "pyjwt", telegram: "python-telegram-bot" };
+
+/** Small Python projects often have no requirements file at all; then the imports say what they use. */
+function importedPython(files: Record<string, string>): Manifest[] {
+  return Object.entries(files).filter(([p]) => p.endsWith(".py")).map(([path, text]) => ({
+    path, ecosystem: "py" as const, devDeps: [], scripts: {},
+    deps: [...new Set([...text.matchAll(/^[ \t]*(?:import|from)[ \t]+([a-zA-Z_]\w*)/gm)].map((m) => normaliseDep(PY_IMPORTS[m[1]] ?? m[1])))],
+  }));
+}
+
+/** The stack, plus how many of the project's own manifests name each technology (used to tell its main framework). */
+export function projectStack(manifests: Manifest[], tree: string[], files: Record<string, string>): { stack: StackItem[]; weight: Map<string, number> } {
+  const known = manifests.some((m) => m.ecosystem === "py") ? manifests : [...manifests, ...importedPython(files)];
+  const inside = known.filter((m) => !isSide(m));
+  const own = (inside.length ? inside : known) // a repo that is all examples is about its examples
+    .map((m) => (m.ecosystem === "npm" ? { ...m, devDeps: m.devDeps.filter((d) => !DEV_SERVERS.has(d)) } : m));
+  const weight = new Map<string, number>();
+  const stack = detectStack(own, tree, weight);
+  const side = detectStack(known, []).filter((s) => SIDE_OK.has(s.category) && !stack.some((x) => x.id === s.id));
+  return { stack: [...stack, ...side], weight };
+}
+
+function detectStack(manifests: Manifest[], tree: string[], weight?: Map<string, number>): StackItem[] {
   const byEco = new Map<string, Map<string, string[]>>();
   for (const m of manifests) {
     const eco = byEco.get(m.ecosystem) ?? new Map<string, string[]>();
@@ -81,6 +114,7 @@ function detectStack(manifests: Manifest[], tree: string[]): StackItem[] {
       if (!found) continue;
       for (const n of names ?? []) for (const f of found.get(normaliseDep(n)) ?? []) evidence.add(f);
     }
+    weight?.set(t.id, evidence.size);
     if (evidence.size) out.push({ id: t.id, name: t.name, category: t.category, what: t.what, evidence: [...evidence].slice(0, 3) });
   }
   const has = (re: RegExp) => tree.find((p) => re.test(p));
@@ -96,7 +130,7 @@ function detectStack(manifests: Manifest[], tree: string[]): StackItem[] {
   return out;
 }
 
-function buildArchitecture(stack: StackItem[], routes: Route[], compose: ComposeService[], langs: string[]): Graph {
+function buildArchitecture(stack: StackItem[], routes: Route[], compose: ComposeService[], langs: string[], weight: Map<string, number>): Graph {
   const nodes: GraphNode[] = [];
   const edges: GraphEdge[] = [];
   const ids = new Set(stack.map((s) => s.id));
@@ -107,10 +141,15 @@ function buildArchitecture(stack: StackItem[], routes: Route[], compose: Compose
   };
 
   const frontends = [...by("Frontend framework"), ...by("Mobile / desktop")].filter((s) => !["react-router", "vite"].includes(s.id));
-  const mainFront = frontends.find((s) => ["nextjs", "nuxt", "svelte", "angular", "astro", "flutter", "react-native", "expo", "electron", "tauri"].includes(s.id))
+  // in a repo with several, the one most of its packages use (sort is stable, so ties keep the catalog's order)
+  const mainFront = frontends.filter((s) => ["nextjs", "nuxt", "svelte", "angular", "astro", "flutter", "react-native", "expo", "electron", "tauri"].includes(s.id))
+    .sort((a, b) => (weight.get(b.id) ?? 0) - (weight.get(a.id) ?? 0))[0]
     ?? frontends.find((s) => s.id !== "react") ?? frontends[0];
   const backends = by("Backend framework").filter((s) => s.id !== "uvicorn");
   const apiRoutes = routes.filter((r) => r.kind === "api" && r.method !== "BOT");
+  // endpoints in a server language, but no framework we know by name (a router of its own, or a less common one)
+  const SERVER_LANGS: Record<string, string> = { go: "Go", py: "Python", rb: "Ruby", php: "PHP", java: "Java", kt: "Kotlin", cs: "C#", ex: "Elixir", rs: "Rust" };
+  const serverLang = SERVER_LANGS[apiRoutes.find((r) => SERVER_LANGS[r.file.split(".").pop()!])?.file.split(".").pop() ?? ""];
   const bots = by("Bots & messaging APIs").filter((s) => ["telegram", "discord"].includes(s.id));
 
   const user = add({ id: "user", label: "User", kind: "user" });
@@ -126,6 +165,8 @@ function buildArchitecture(stack: StackItem[], routes: Route[], compose: Compose
     server = add({ id: "server", label: `API server (${backends.map((b) => b.name).join(" + ")})`, kind: "server", detail: backends[0].what });
   } else if (ids.has("nextjs") && apiRoutes.length) {
     server = add({ id: "server", label: "Next.js server (API routes)", kind: "server", detail: "API routes run on the server side of the Next.js app." });
+  } else if (serverLang) {
+    server = add({ id: "server", label: `API server (${serverLang})`, kind: "server", detail: `Endpoints found in the ${serverLang} code; the framework isn't one Blueprint knows.` });
   } else if ((ids.has("supabase") || ids.has("firebase")) && client) {
     server = null; // backend-as-a-service: the client talks to it directly
   }
@@ -141,9 +182,11 @@ function buildArchitecture(stack: StackItem[], routes: Route[], compose: Compose
     if (!server) server = bot;
   }
   if (!client && !server) {
-    const lang = langs[0] ?? "code";
-    server = add({ id: "program", label: `${lang} program / scripts`, kind: "program" });
-    link(user, server, "runs");
+    const lang = langs[0];
+    const [label, verb] = !lang ? ["Files (no code found)", "reads"] : /^(CSS|SCSS|Sass|Less|Stylus)$/.test(lang) ? [`Stylesheets (${lang})`, "adds to a page"]
+      : lang === "HTML" ? ["Web page (HTML)", "opens in browser"] : [`${lang} program / library`, "runs or imports"];
+    server = add({ id: "program", label, kind: "program" });
+    link(user, server, verb);
   }
   const core = server ?? client!;
 
@@ -198,7 +241,7 @@ export function buildFacts(s: Snapshot): Facts {
   const paths = s.tree.map((t) => t.path);
   const manifests = Object.entries(s.files).map(([p, t]) => parseManifest(p, t)).filter((m): m is Manifest => !!m && !/node_modules\//.test(m.path));
   const compose = Object.entries(s.files).filter(([p]) => /(^|\/)(docker-)?compose\.ya?ml$/.test(p)).flatMap(([, t]) => parseCompose(t));
-  const stack = detectStack(manifests, paths);
+  const { stack, weight } = projectStack(manifests, paths, s.files);
   const totalBytes = Object.values(s.languages).reduce((a, b) => a + b, 0) || 1;
   const languages = Object.entries(s.languages).sort((a, b) => b[1] - a[1]).slice(0, 8)
     .map(([name, b]) => ({ name, pct: Math.round((b / totalBytes) * 1000) / 10 }));
@@ -224,7 +267,7 @@ export function buildFacts(s: Snapshot): Facts {
     dataModel: extractDataModel(s.files),
     env: findEnvVars(s.files),
     security: securityScan(paths, s.files, deps),
-    architecture: buildArchitecture(stack, routes, compose, languages.map((l) => l.name)),
+    architecture: buildArchitecture(stack, routes, compose, languages.map((l) => l.name), weight),
     modules: moduleMap(s.files, paths),
     commits: s.commits,
     readme: readmePath ? s.files[readmePath].slice(0, 6000) : "",

@@ -20,7 +20,7 @@ describe("parseRepoInput", () => {
     ["  https://www.github.com/a-b/c_d?tab=readme  ", "a-b", "c_d"],
   ])("%s", (input, owner, repo) => expect(parseRepoInput(input)).toEqual({ owner, repo }));
 
-  test.each(["https://evil.com/a/b", "http://169.254.169.254/latest", "git@github.com:a/b.git", "a", "../../etc/passwd", "-bad/repo", "a/..", "file:///etc/passwd"])(
+  test.each(["https://evil.com/a/b", "http://169.254.169.254/latest", "git@gitlab.com:a/b.git", "git@github.com.evil.com:a/b.git", "a", "../../etc/passwd", "-bad/repo", "a/..", "file:///etc/passwd"])(
     "rejects %s", (input) => expect(() => parseRepoInput(input)).toThrow());
 });
 

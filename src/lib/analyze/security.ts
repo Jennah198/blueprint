@@ -32,6 +32,9 @@ const PLACEHOLDER = /(x{4,}|\*{3,}|<[^>]+>|your[_-]?|example|changeme|placeholde
 const LOCAL_DB = /@(localhost|127\.0\.0\.1|0\.0\.0\.0|host\.docker\.internal|db|database|postgres|postgresql|mysql|mariadb|mongo|mongodb|redis)(:\d+)?([/?]|$)/i;
 const DEV_VALUE = /^(changethis|change[_-]?me|secret|password|pass|admin|root|dev|development|local|none|null|true|false|\d{1,6})$/i;
 
+/** postgres://${USER}:${PASSWORD}@host: the password comes from a variable, so nothing is written in the code. */
+const filledIn = (url: string) => /^\w+(\+\w+)?:\/\/[^@]*:(\$|%[sv(]|\{|<)[^@]*@/.test(url);
+
 /** Names of secret-looking variables in a .env file whose values look real. Values are never returned. */
 export function envSecrets(text: string): string[] {
   const out: string[] = [];
@@ -54,7 +57,7 @@ function mask(value: string) {
 }
 
 const isTest = (p: string) => /(^|\/)(tests?|__tests__|spec|fixtures?|examples?|docs?)\/|\.(test|spec)\./i.test(p);
-const isCode = (p: string) => /\.(js|jsx|ts|tsx|mjs|cjs|py|go|rb|php|java|kt|rs|dart|vue|svelte)$/.test(p);
+const isCode = (p: string) => /\.(js|jsx|ts|tsx|mjs|cjs|py|go|rb|php|java|kt|rs|dart|vue|svelte|ex|exs)$/.test(p);
 
 /** True when a variable name suggests it holds a secret (judged by whole words, so TOKENIZER_DIR is not one). */
 export function isSecretName(name: string): boolean {
@@ -82,6 +85,7 @@ export function findEnvVars(files: Record<string, string>): EnvVar[] {
       /import\.meta\.env\.([A-Z][A-Z0-9_]*)/g, /os\.environ\[\s*["']([A-Z][A-Z0-9_]*)["']\s*\]/g,
       /os\.(?:environ\.get|getenv)\(\s*["']([A-Z][A-Z0-9_]*)["']/g, /\benv\(\s*["']([A-Z][A-Z0-9_]*)["']/g,
       /Deno\.env\.get\(\s*["']([A-Z][A-Z0-9_]*)["']/g, /os\.Getenv\(\s*"([A-Z][A-Z0-9_]*)"/g,
+      /System\.(?:get_env|fetch_env!?)\(\s*"([A-Z][A-Z0-9_]*)"/g,
     ];
     for (const re of res) for (const m of text.matchAll(re)) add(m[1], file);
   }
@@ -108,8 +112,9 @@ export function securityScan(tree: string[], files: Record<string, string>, deps
     }
     const real = envSecrets(text);
     if (real.length) {
-      push({ severity: "high", title: "Environment file with secrets committed", file: p,
-        detail: `${p} is in the repo and sets ${real.slice(0, 4).join(", ")}${real.length > 4 ? ` and ${real.length - 4} more` : ""} to values that look real (not shown). Anything committed stays in git history even after deletion.`, learn });
+      const forTests = /\.env\.(.*[._-])?(dev|development|test|testing|ci|e2e)([._-]|$)/i.test(p); // by its name, not production's
+      push({ severity: forTests ? "medium" : "high", title: "Environment file with secrets committed", file: p,
+        detail: `${forTests ? "By its name this file is for development or tests, so check that none of these are used anywhere real. " : ""}${p} is in the repo and sets ${real.slice(0, 4).join(", ")}${real.length > 4 ? ` and ${real.length - 4} more` : ""} to values that look real (not shown). Anything committed stays in git history even after deletion.`, learn });
     } else {
       push({ severity: "low", title: "Environment file committed (only defaults spotted)", file: p,
         detail: `${p} is in the repo. Its secret-looking settings are empty, placeholders or local development defaults, so this is probably deliberate, but make sure real values are only ever set on the server.`, learn });
@@ -119,10 +124,12 @@ export function securityScan(tree: string[], files: Record<string, string>, deps
   // 2. hard-coded secrets
   for (const [file, text] of Object.entries(files)) {
     for (const { name, re } of SECRET_PATTERNS) {
-      const m = re.exec(text);
+      // the first match that isn't a placeholder: a template on line 3 must not hide a real key on line 40
+      const m = [...text.matchAll(new RegExp(re.source, "g"))].find((x) => {
+        const window = text.slice(Math.max(0, x.index - 40), x.index + x[0].length + 10);
+        return !(PLACEHOLDER.test(x[0]) || (name.includes("database") && (PLACEHOLDER.test(window) || LOCAL_DB.test(x[0]) || filledIn(x[0]))));
+      });
       if (!m) continue;
-      const window = text.slice(Math.max(0, m.index - 40), m.index + m[0].length + 10);
-      if (PLACEHOLDER.test(m[0]) || (name.includes("database") && (PLACEHOLDER.test(window) || LOCAL_DB.test(m[0])))) continue;
       const lineText = text.slice(text.lastIndexOf("\n", m.index) + 1, text.indexOf("\n", m.index) >>> 0 || undefined);
       if (name === "Google API key" && (/firebase/i.test(text.slice(Math.max(0, m.index - 300), m.index + 300)) || /\b(VITE_|NEXT_PUBLIC_|REACT_APP_|EXPO_PUBLIC_|PUBLIC_)\w*/.test(lineText))) {
         push({ severity: "low", title: "Browser-side Google/Firebase API key", file, line: lineOf(text, m.index),

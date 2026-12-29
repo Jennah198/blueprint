@@ -475,3 +475,35 @@ export function goEnclosing(text: string, at: number): { fn: string; param: stri
   for (const f of text.slice(0, at).matchAll(/\nfunc\s+(?:\([^)]*\)\s*)?(\w+)\s*\(\s*(\w+)\s+\*?[\w.]*(?:RouterGroup|Engine|Group|Router|Mux|ServeMux|App)\b/g)) best = { fn: f[1], param: f[2] };
   return best;
 }
+
+/** Phoenix (Elixir): scope "/api" do ... get "/users", UserController, :index ... resources "/posts", PostController ... end */
+export function phoenixRoutes(file: string, text: string): Route[] {
+  const out: Route[] = [];
+  const stack: string[] = []; // the path each open do-block adds ("" for blocks that add none)
+  const join = (p: string) => ("/" + [...stack, p].join("/")).replace(/\/{2,}/g, "/").replace(/(.)\/$/, "$1");
+  // a call can run over several lines; join them so each statement is one line
+  const lines = text.replace(/^\s*#.*$/gm, "").replace(/,\s*\n\s*/g, ", ").split("\n");
+  for (const line of lines) {
+    if (/^\s*end\b/.test(line)) { stack.pop(); continue; }
+    const verb = line.match(/^\s*(get|post|put|patch|delete|live)[ (]+"([^"]*)"/);
+    if (verb) out.push({ method: verb[1] === "live" ? "PAGE" : verb[1].toUpperCase(), path: join(verb[2]), file, kind: verb[1] === "live" ? "page" : "api" });
+    const res = line.match(/^\s*resources[ (]+"([^"]*)"(.*)$/);
+    const single = !!res && /singleton:\s*true/.test(res[2]);
+    const id = single ? "" : "/:id";
+    if (res) {
+      const list = (k: string): string[] | undefined => res[2].match(new RegExp(`\\b${k}:\\s*\\[([^\\]]*)\\]`))?.[1].match(/\w+/g) ?? undefined;
+      const only = list("only"), except: string[] = list("except") ?? [];
+      const actions: [string, string, string][] = [["index", "GET", ""], ["new", "GET", "/new"], ["create", "POST", ""], ["show", "GET", id], ["edit", "GET", `${id}/edit`], ["update", "PATCH", id], ["delete", "DELETE", id]];
+      for (const [name, method, tail] of actions) {
+        if ((only && !only.includes(name)) || except.includes(name) || (single && name === "index")) continue;
+        out.push({ method, path: join(res[1] + tail), file, kind: "api" });
+      }
+    }
+    if (/\bdo\s*$/.test(line) || /\bfn\b.*->\s*$/.test(line)) {
+      const scope = line.match(/^\s*scope[ (]+(?:path:\s*)?"([^"]*)"/)?.[1] ?? line.match(/^\s*scope\b.*\bpath:\s*"([^"]*)"/)?.[1];
+      // resources "/posts" do resources "/comments" end: /posts/:post_id/comments
+      stack.push(scope ?? (res ? res[1] + (single ? "" : `/:${res[1].split("/").pop()!.replace(/s$/, "")}_id`) : ""));
+    }
+  }
+  return out;
+}

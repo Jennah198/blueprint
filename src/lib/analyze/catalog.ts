@@ -9,7 +9,7 @@ export type Category =
   | "Validation" | "AI / ML" | "Messaging & queues" | "Payments" | "Cloud & storage"
   | "Testing" | "Build & tooling" | "Realtime" | "Bots & messaging APIs" | "Observability" | "Scraping & automation";
 
-export type Tech = { id: string; name: string; category: Category; what: string; match: { npm?: string[]; py?: string[]; go?: string[]; rust?: string[]; ruby?: string[]; php?: string[]; dart?: string[]; java?: string[]; dotnet?: string[] } };
+export type Tech = { id: string; name: string; category: Category; what: string; match: { npm?: string[]; py?: string[]; go?: string[]; rust?: string[]; ruby?: string[]; php?: string[]; dart?: string[]; java?: string[]; dotnet?: string[]; elixir?: string[] } };
 
 export const CATALOG: Tech[] = [
   // ---- frontend
@@ -59,7 +59,10 @@ export const CATALOG: Tech[] = [
   { id: "streamlit", name: "Streamlit", category: "Frontend framework", what: "Turns Python scripts into interactive web apps, popular for data and ML demos.", match: { py: ["streamlit"] } },
   { id: "gradio", name: "Gradio", category: "Frontend framework", what: "Builds quick web UIs for machine-learning models in Python.", match: { py: ["gradio"] } },
   { id: "gin", name: "Gin", category: "Backend framework", what: "A fast HTTP web framework for Go.", match: { go: ["github.com/gin-gonic/gin"] } },
-  { id: "echo", name: "Echo / Fiber / Chi", category: "Backend framework", what: "A Go HTTP framework or router.", match: { go: ["github.com/labstack/echo/v4", "github.com/gofiber/fiber/v2", "github.com/go-chi/chi/v5"] } },
+  { id: "echo", name: "Echo / Fiber / Chi", category: "Backend framework", what: "A Go HTTP framework or router.", match: { go: ["github.com/labstack/echo/v4", "github.com/labstack/echo/v5", "github.com/gofiber/fiber/v2", "github.com/gofiber/fiber/v3", "github.com/go-chi/chi", "github.com/go-chi/chi/v5"] } },
+  { id: "gorilla", name: "Gorilla Mux", category: "Backend framework", what: "A Go router that matches requests by path, method and host on top of the standard library's server.", match: { go: ["github.com/gorilla/mux"] } },
+  { id: "flamego", name: "Flamego / Macaron", category: "Backend framework", what: "A modular Go web framework where handlers receive what they need by dependency injection.", match: { go: ["github.com/flamego/flamego", "gopkg.in/macaron.v1"] } },
+  { id: "phoenix", name: "Phoenix", category: "Backend framework", what: "The main Elixir web framework: a router, controllers and live, server-rendered pages, running on the Erlang VM.", match: { elixir: ["phoenix"] } },
   { id: "actix", name: "Actix Web / Axum", category: "Backend framework", what: "A Rust web framework.", match: { rust: ["actix-web", "axum"] } },
   { id: "rails", name: "Ruby on Rails", category: "Backend framework", what: "A full-stack Ruby framework built on conventions (MVC, ActiveRecord ORM, migrations).", match: { ruby: ["rails"] } },
   { id: "laravel", name: "Laravel", category: "Backend framework", what: "A full-stack PHP framework with routing, the Eloquent ORM, queues and auth.", match: { php: ["laravel/framework"] } },
@@ -75,7 +78,7 @@ export const CATALOG: Tech[] = [
   { id: "grpc", name: "gRPC", category: "API style", what: "A fast RPC framework using Protocol Buffers for typed service definitions.", match: { npm: ["@grpc/grpc-js"], py: ["grpcio"], go: ["google.golang.org/grpc"] } },
   { id: "uvicorn", name: "Uvicorn / Gunicorn", category: "Backend framework", what: "A production server process that runs a Python web app.", match: { py: ["uvicorn", "gunicorn"] } },
   // ---- databases & ORMs
-  { id: "postgres", name: "PostgreSQL", category: "Database", what: "A relational (SQL) database with strong consistency, joins and transactions.", match: { npm: ["pg", "postgres", "@neondatabase/serverless"], py: ["psycopg2", "psycopg2-binary", "psycopg", "asyncpg"], go: ["github.com/lib/pq", "github.com/jackc/pgx/v5"], ruby: ["pg"], java: ["postgresql"], dotnet: ["npgsql", "npgsql.entityframeworkcore.postgresql"] } },
+  { id: "postgres", name: "PostgreSQL", category: "Database", what: "A relational (SQL) database with strong consistency, joins and transactions.", match: { elixir: ["postgrex"], npm: ["pg", "postgres", "@neondatabase/serverless"], py: ["psycopg2", "psycopg2-binary", "psycopg", "asyncpg"], go: ["github.com/lib/pq", "github.com/jackc/pgx/v5"], ruby: ["pg"], java: ["postgresql"], dotnet: ["npgsql", "npgsql.entityframeworkcore.postgresql"] } },
   { id: "mysql", name: "MySQL", category: "Database", what: "A widely used relational (SQL) database.", match: { npm: ["mysql", "mysql2"], py: ["mysqlclient", "pymysql"], ruby: ["mysql2"], java: ["mysql-connector"], dotnet: ["pomelo.entityframeworkcore.mysql", "mysql.data"] } },
   { id: "sqlite", name: "SQLite", category: "Database", what: "A relational database stored in a single file, with no separate server to run.", match: { npm: ["sqlite3", "better-sqlite3", "@libsql/client"], ruby: ["sqlite3"], java: ["sqlite-jdbc"], dotnet: ["microsoft.entityframeworkcore.sqlite", "microsoft.data.sqlite"] } },
   { id: "mongodb", name: "MongoDB", category: "Database", what: "A document database that stores JSON-like records without a fixed table schema.", match: { npm: ["mongodb", "mongoose"], py: ["pymongo", "motor", "mongoengine"] } },
@@ -89,6 +92,7 @@ export const CATALOG: Tech[] = [
   { id: "mongoose", name: "Mongoose", category: "ORM / database access", what: "Gives MongoDB documents a schema, validation and model methods.", match: { npm: ["mongoose"] } },
   { id: "sqlalchemy", name: "SQLAlchemy", category: "ORM / database access", what: "Python's main SQL toolkit and ORM: tables become Python classes.", match: { py: ["sqlalchemy", "flask-sqlalchemy", "sqlmodel"] } },
   { id: "alembic", name: "Alembic", category: "ORM / database access", what: "Database migrations for SQLAlchemy: versioned scripts that change the schema step by step.", match: { py: ["alembic"] } },
+  { id: "ecto", name: "Ecto", category: "ORM / database access", what: "Elixir's database library: schemas, validated changes and composable queries.", match: { elixir: ["ecto_sql", "ecto"] } },
   { id: "gorm", name: "GORM", category: "ORM / database access", what: "The most common ORM for Go.", match: { go: ["gorm.io/gorm"] } },
   // ---- auth & security
   { id: "nextauth", name: "Auth.js / NextAuth", category: "Auth & security", what: "Sign-in for Next.js apps: OAuth providers, sessions and callbacks.", match: { npm: ["next-auth", "@auth/core"] } },

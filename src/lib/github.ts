@@ -27,9 +27,14 @@ export function validName(owner: string, repo: string): boolean {
   return OWNER_RE.test(owner) && REPO_RE.test(repo) && repo !== "." && repo !== "..";
 }
 
-/** Accepts "owner/repo", "github.com/owner/repo", full URLs (with /tree/..., .git, etc.). */
+/** What GitHub's "Code" button copies: "git clone ...", git@github.com:owner/repo.git, "gh repo clone owner/repo". */
+export function cloneToPath(text: string): string {
+  return text.replace(/^(git|gh repo)\s+clone\s+/i, "").replace(/^(ssh:\/\/)?git@github\.com[:/]/i, "");
+}
+
+/** Accepts "owner/repo", clone commands, "github.com/owner/repo", full URLs (with /tree/..., .git, etc.). */
 export function parseRepoInput(input: string): { owner: string; repo: string } {
-  const text = (input || "").trim();
+  const text = cloneToPath((input || "").trim());
   if (text.length > 300) throw new RepoError("That link is too long.");
   let path = text;
   const m = text.match(/^(?:https?:\/\/)?(?:www\.)?github\.com\/(.+)$/i);
@@ -122,11 +127,14 @@ export function fileScore(path: string): number {
   const depth = p.split("/").length - 1;
   let s = 0;
   if (/^readme(\.|$)/.test(name)) s += depth === 0 ? 100 : 30;
-  if (/^(package\.json|requirements[\w-]*\.txt|pyproject\.toml|pipfile|go\.mod|cargo\.toml|gemfile|composer\.json|pubspec\.yaml|pom\.xml|build\.gradle(\.kts)?|setup\.py|setup\.cfg)$/.test(name) || /\.csproj$/.test(name)) s += 90;
+  if (/^(package\.json|requirements[\w-]*\.txt|pyproject\.toml|pipfile|go\.mod|cargo\.toml|gemfile|composer\.json|mix\.exs|pubspec\.yaml|pom\.xml|build\.gradle(\.kts)?|setup\.py|setup\.cfg)$/.test(name) || /\.csproj$/.test(name)) s += 90;
   if (/^(dockerfile|docker-compose\.ya?ml|compose\.ya?ml|vercel\.json|netlify\.toml|fly\.toml|render\.yaml|procfile|app\.json|serverless\.ya?ml)$/.test(name)) s += 70;
   if (/\.github\/workflows\//.test(p)) s += 40;
   if (/schema\.prisma$|\.sql$|(^|\/)migrations?\//.test(p)) s += 75;
   if (/(^|\/)(models?|entities|schemas?|db|database)(\.\w+$|\/)/.test(p)) s += 60;
+  // Django and Entity Framework: the models are the schema; migrations are the history of how it got there
+  if (name === "models.py") s += 45;
+  if (/(^|\/)migrations\/(.+\/)?(\d{4}_\w+\.py|\d{14}_[\w.]+\.cs|\w+modelsnapshot\.cs)$/.test(p)) s -= 60;
   if (/(^|\/)(drizzle|typeorm|sequelize|mongoose|knexfile)/.test(p)) s += 55;
   if (/(^|\/)(routes?|router|controllers?|api|handlers?|views|endpoints|urls)(\.\w+$|\/)/.test(p)) s += 55;
   if (/(^|\/)(app|main|server|index|manage|wsgi|asgi|cli|__main__|bot)\.(py|ts|js|go|rs|mjs|cjs|jsx|tsx)$/.test(p)) s += 50;
@@ -170,10 +178,11 @@ function isAnchor(path: string): boolean {
   const depth = p.split("/").length - 1;
   if (ASIDE.test(path)) return false; // a test fixture's package.json says nothing about the project
   if (depth === 0 && /^readme(\.|$)/.test(name)) return true;
-  if (/^(package\.json|requirements\.txt|pyproject\.toml|pipfile|go\.mod|cargo\.toml|gemfile|composer\.json|pubspec\.yaml|pom\.xml|build\.gradle(\.kts)?|setup\.py)$/.test(name) || /\.csproj$/.test(name)) return depth <= 3;
+  if (/^(package\.json|requirements\.txt|pyproject\.toml|pipfile|go\.mod|cargo\.toml|gemfile|composer\.json|mix\.exs|pubspec\.yaml|pom\.xml|build\.gradle(\.kts)?|setup\.py)$/.test(name) || /\.csproj$/.test(name)) return depth <= 3;
   if (/^(pnpm-workspace\.yaml|turbo\.json|nx\.json|lerna\.json)$/.test(name)) return depth === 0;
   if (/^(docker-compose\.ya?ml|compose\.ya?ml|vercel\.json|fly\.toml|render\.yaml|procfile)$/.test(name)) return depth <= 2;
   if (/(^|\/)schema\.prisma$|(^|\/)db\/schema\.rb$|(^|\/)config\/routes\.rb$|(^|\/)routes\/(web|api)\.php$/.test(p)) return true;
+  if (/dbcontext\.cs$/.test(name)) return true; // Entity Framework's list of tables
   if (/^(urls|settings)\.py$/.test(name)) return depth <= 2;
   if (/^tsconfig\.json$/.test(name)) return depth <= 2;
   return false;
@@ -219,7 +228,10 @@ export function chooseFiles(tree: TreeEntry[]): string[] {
     if (take(e)) anchorsPerGroup.set(g, (anchorsPerGroup.get(g) ?? 0) + 1);
   }
 
-  const ranked = readable.filter((e) => !taken.has(e.path)).sort((a, b) => fileScore(b.path) - fileScore(a.path) || a.path.localeCompare(b.path));
+  // the classes next to an Entity Framework DbContext are its tables: read them before other folders called Entities
+  const efDirs = picked.filter((p) => /dbcontext\.cs$/i.test(p)).map((p) => p.slice(0, p.lastIndexOf("/") + 1));
+  const score = (p: string) => fileScore(p) + (/(^|\/)(entities|models|domain)\/.*\.cs$/i.test(p) && efDirs.some((d) => p.startsWith(d)) ? 25 : 0);
+  const ranked = readable.filter((e) => !taken.has(e.path)).sort((a, b) => score(b.path) - score(a.path) || a.path.localeCompare(b.path));
   // each part of the repo gets at most 30% of the places, and each top folder (all of packages/, all of
   // extensions/) at most 45%, so neither one big package nor a hundred small plugins crowd out the rest
   const quota = Math.max(12, Math.ceil(MAX_FILES * 0.3));
@@ -255,28 +267,49 @@ function rawUrl(owner: string, repo: string, sha: string, path: string) {
   return `${RAW}/${owner}/${repo}/${sha}/${path.split("/").map(encodeURIComponent).join("/")}`;
 }
 
-async function readFiles(meta: RepoMeta, paths: string[], token?: string): Promise<Record<string, string>> {
+const FILE_TIMEOUT_MS = 8_000;
+const READ_BUDGET_MS = 35_000; // the analyze route may run 60 seconds in all
+
+/**
+ * Downloads the chosen files. One that fails is tried once more. If too many are still missing we stop with
+ * an error: a report built on half the files would state wrong facts ("no database") as if they were true.
+ */
+export async function readFiles(meta: RepoMeta, paths: string[], token?: string): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
+  const deadline = Date.now() + READ_BUDGET_MS;
+  let queue = paths;
+  let failed: string[] = [];
   let i = 0;
   async function worker() {
-    while (i < paths.length) {
-      const path = paths[i++];
+    while (i < queue.length) {
+      const path = queue[i++];
+      const left = deadline - Date.now();
+      if (left <= 0) { failed.push(path); continue; }
+      const signal = AbortSignal.timeout(Math.min(FILE_TIMEOUT_MS, left));
       try {
         // Private files come through the API with the visitor's token; public ones from the raw host.
         const res = token
           ? await fetch(`${API}/repos/${meta.owner}/${meta.name}/contents/${path.split("/").map(encodeURIComponent).join("/")}?ref=${meta.sha}`, {
-            headers: { ...headers(token), Accept: "application/vnd.github.raw" }, cache: "no-store", signal: AbortSignal.timeout(15000),
+            headers: { ...headers(token), Accept: "application/vnd.github.raw" }, cache: "no-store", signal,
           })
-          : await fetch(rawUrl(meta.owner, meta.name, meta.sha, path), { cache: "no-store", signal: AbortSignal.timeout(15000) });
-        if (!res.ok) continue;
+          : await fetch(rawUrl(meta.owner, meta.name, meta.sha, path), { cache: "no-store", signal });
+        if (!res.ok) { if (res.status !== 404) failed.push(path); continue; }
         const text = await res.text();
         if (text.length <= (BIG_SCHEMA.test(path) ? MAX_SCHEMA_BYTES : 150_000) && !text.includes("\u0000")) out[path] = text;
       } catch {
-        // one unreadable file should not fail the whole analysis
+        failed.push(path);
       }
     }
   }
   await Promise.all(Array.from({ length: 16 }, worker));
+  if (failed.length) {
+    queue = failed; failed = []; i = 0;
+    await Promise.all(Array.from({ length: 16 }, worker));
+  }
+  // one or two unreadable files should not fail the whole analysis
+  if (failed.length > Math.max(2, paths.length * 0.1)) {
+    throw new RepoError("GitHub didn't send all of this repository's files just now. Please try again in a moment.", 502);
+  }
   return out;
 }
 

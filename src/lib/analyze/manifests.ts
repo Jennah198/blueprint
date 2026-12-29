@@ -2,7 +2,7 @@ import { parse as parseToml } from "smol-toml";
 import { parse as parseYaml } from "yaml";
 import { normaliseDep } from "./catalog";
 
-export type Ecosystem = "npm" | "py" | "go" | "rust" | "ruby" | "php" | "dart" | "java" | "dotnet";
+export type Ecosystem = "npm" | "py" | "go" | "rust" | "ruby" | "php" | "dart" | "java" | "dotnet" | "elixir";
 
 export type Manifest = {
   path: string;
@@ -50,6 +50,11 @@ export function parseManifest(path: string, text: string): Manifest | null {
       ].filter((d): d is string => !!d && d !== "python");
       const optional = Object.values(asObj(project["optional-dependencies"])).flat().map((d) => pyReq(String(d)));
       const groups = Object.values(asObj(poetry.group)).flatMap((g) => keys(asObj(g).dependencies));
+      // [dependency-groups] (PEP 735): an application that isn't a package may keep even its runtime packages there
+      const pep735 = Object.entries(asObj(t["dependency-groups"])).flatMap(([g, list]) => (Array.isArray(list) ? list : [])
+        .filter((d): d is string => typeof d === "string").map((d) => ({ dev: /dev|test|lint|doc|typ|ci/i.test(g), dep: pyReq(d) })));
+      deps.push(...pep735.filter((x) => !x.dev && x.dep).map((x) => x.dep!));
+      groups.push(...pep735.filter((x) => x.dev && x.dep).map((x) => x.dep!));
       const scripts: Record<string, string> = {};
       for (const [k, v] of Object.entries(asObj(project.scripts))) scripts[k] = String(v).slice(0, 200);
       return {
@@ -74,6 +79,16 @@ export function parseManifest(path: string, text: string): Manifest | null {
     if (name === "cargo.toml") {
       const t = asObj(parseToml(text));
       return { path, ecosystem: "rust", name: asObj(t.package).name as string | undefined, deps: keys(t.dependencies), devDeps: keys(t["dev-dependencies"]), scripts: {} };
+    }
+    if (name === "mix.exs") {
+      // {:phoenix, "~> 1.7"} and {:credo, "~> 1.7", only: [:dev, :test]}
+      const deps: string[] = [], devDeps: string[] = [];
+      for (const m of text.replace(/^\s*#.*$/gm, "").matchAll(/\{\s*:(\w+)\s*,([^{}]*)\}/g)) {
+        if (!/["']|\b(git|github|path|in_umbrella|only):/.test(m[2])) continue; // some other tuple, not a dependency
+        const only = m[2].match(/only:\s*(\[[^\]]*\]|:\w+)/)?.[1];
+        (only && !/:prod\b/.test(only) ? devDeps : deps).push(normaliseDep(m[1]));
+      }
+      return { path, ecosystem: "elixir", name: text.match(/\bapp:\s*:(\w+)/)?.[1], deps, devDeps, scripts: {} };
     }
     if (name === "gemfile") {
       const deps = [...text.matchAll(/^\s*gem\s+["']([^"']+)["']/gm)].map((m) => m[1].toLowerCase());

@@ -11,7 +11,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { testProvider } from "./test-provider";
 import { buildFacts, type Facts } from "@/lib/analyze";
-import { fetchSnapshot } from "@/lib/github";
+import { fetchSnapshot, type Snapshot } from "@/lib/github";
 import { chat, explainSection } from "@/lib/llm/run";
 import type { SectionId } from "@/lib/llm/sections";
 
@@ -47,9 +47,19 @@ test("test set", async () => {
   const p = await testProvider();
   const withAi = process.env.EVAL_AI === "1" && !!p.key;
   const rows: Record<string, unknown>[] = [];
-  for (const c of cases.filter((x) => !only || only.includes(x.repo))) {
-    const [o, n] = c.repo.split("/");
-    const snap = await fetchSnapshot(o, n);
+  const chosen = cases.filter((x) => !only || only.includes(x.repo));
+  // the repos are fetched four at a time; everything after that is quick, or (AI) has to go one by one
+  const snaps = new Map<string, Snapshot>();
+  let next = 0;
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    while (next < chosen.length) {
+      const { repo } = chosen[next++];
+      const [o, n] = repo.split("/");
+      snaps.set(repo, await fetchSnapshot(o, n));
+    }
+  }));
+  for (const c of chosen) {
+    const snap = snaps.get(c.repo)!;
     const f = buildFacts(snap);
     const facts = factChecks(c, f);
     const row: Record<string, unknown> = { repo: c.repo, sha: f.repo.sha.slice(0, 7), facts: `${facts.total - facts.missing.length}/${facts.total}`, missing: facts.missing, extraEntities: facts.extraEntities };

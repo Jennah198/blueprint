@@ -15,9 +15,9 @@ Built for curious people who want to understand a codebase, and for anyone who h
 |---|---|---|
 | Overview | Stack grouped by category, each with a plain explanation · languages · key files | What it is, the problem, how it works, why this stack, concepts, where to start reading |
 | Architecture | System diagram · module map (which folders import which, from JS/TS, Python and Go imports) · folder map · Docker Compose services | Architectural style, components, a request traced as a sequence diagram, trade-offs |
-| Backend | Every detected route/endpoint (Next.js, Express and friends, NestJS, FastAPI, Flask, Django, Go, Spring, ASP.NET Core, Rails, Laravel) · environment variables (secrets flagged) | Layers, what endpoints do, important logic, error handling, how to extend |
+| Backend | Every detected route/endpoint (Next.js, Express and friends, NestJS, FastAPI, Flask, Django, Go, Spring, ASP.NET Core, Rails, Laravel, Phoenix) · environment variables (secrets flagged) | Layers, what endpoints do, important logic, error handling, how to extend |
 | Frontend | Page routes (Next.js, React Router, Vue Router, Angular, SvelteKit, Nuxt, Remix, TanStack Router) | Screens, components, state, data fetching, styling |
-| Data | Entity-relationship diagram from Prisma, SQL, Django, SQLAlchemy/SQLModel, Mongoose, TypeORM, Drizzle, Sequelize, GORM, JPA, Entity Framework, Rails schema.rb or Laravel migrations | What each entity is for, record lifecycle, migrations |
+| Data | Entity-relationship diagram from Prisma, SQL, Django, SQLAlchemy/SQLModel, Mongoose, TypeORM, Drizzle, Sequelize, GORM, JPA, Entity Framework, Ecto, Rails schema.rb or Laravel migrations | What each entity is for, record lifecycle, migrations |
 | Security | Checks for leaked secrets (masked), committed `.env` files, wildcard CORS, debug mode, string-built SQL, `eval`, hard-coded secret fallbacks, weak hashing… each with a short lesson | A security review with ranked risks, fixes and lessons |
 | Decisions | Commit history | Key decisions as lightweight ADRs: why, alternatives, trade-off, evidence |
 | Ask & re-derive | | Ask anything (answers cite files) · re-derive the design by answering a tutor's questions |

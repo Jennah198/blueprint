@@ -5,7 +5,7 @@ import { refuseIfOptedOut } from "./optout";
 import type { Session } from "./session";
 import { getJson, localGet, localSet, setJson } from "./store";
 
-const FACTS_VERSION = "f9"; // f9: module map for Ruby/Java/PHP/C# and monorepo packages, up to 400 tables and 2000 routes
+const FACTS_VERSION = "f10"; // f10: examples and docs no longer count as the project's stack; Elixir; every models.py read
 
 export type Loaded = { facts: Facts; files: Record<string, string> };
 

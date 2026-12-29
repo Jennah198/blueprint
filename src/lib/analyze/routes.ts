@@ -1,6 +1,6 @@
 /** Finds the URLs an app serves, from file names (Next.js) and from route declarations in code. */
 import { MAX_ROUTES } from "./limits";
-import { aspnetRoutes, deviseModules, fileRouterPage, goEnclosing, goMounts, laravelRoutes, nestGlobalPrefix, nestRoutes, railsRoutes, spaRoutes, springContextPath, springRoutes } from "./routes-more";
+import { aspnetRoutes, deviseModules, fileRouterPage, goEnclosing, goMounts, laravelRoutes, phoenixRoutes, nestGlobalPrefix, nestRoutes, railsRoutes, spaRoutes, springContextPath, springRoutes } from "./routes-more";
 
 /** `path` is the full URL path where it could be worked out; `declared` is the path as written next to the handler. */
 export type Route = { method: string; path: string; file: string; kind: "page" | "api"; declared?: string };
@@ -54,7 +54,7 @@ export function findRoutes(tree: string[], files: Record<string, string>): Route
     }
     // Next.js Pages Router: pages/about.tsx -> /about, pages/blog/[id].tsx -> /blog/:id, pages/api/x.ts -> /api/x
     m = usesNext || !Object.keys(files).some((p) => /(^|\/)package\.json$/.test(p)) ? file.match(/(^|\/)pages\/(.+)\.(t|j)sx?$/) : null;
-    if (m && files[file] !== undefined && !/(^|\/)_(app|document|error)$/.test(m[2])
+    if (m && files[file] !== undefined && !/(^|\/)_(app|document|error)(\/|$)/.test(m[2])
       && /export\s+default|export\s+(async\s+)?function\s+handler/.test(files[file])) {
       const rel = m[2].replace(/(^|\/)index$/, "");
       const path = "/" + rel.split("/").filter(Boolean)
@@ -84,7 +84,9 @@ export function findRoutes(tree: string[], files: Record<string, string>): Route
       if (!/\.(spec|test)\./.test(file)) for (const r of nestRoutes(file, text, nestPrefix)) add(r);
     } else if (file.endsWith(".py")) {
       // FastAPI / Flask:  @app.get("/x"), @router.post("/y"), @app.route("/z", methods=[...])
-      for (const x of text.matchAll(/@(\w+)\.(get|post|put|patch|delete|route|api_route|websocket)\(\s*["']([^"']*)["']([^)]*)\)/g)) {
+      // (not the ones shown as examples in docstrings: Flask's own source is full of those)
+      const code = text.replace(/^([ \t]*)[rRuU]?("""|''')[\s\S]*?\2/gm, "");
+      for (const x of code.matchAll(/@(\w+)\.(get|post|put|patch|delete|route|api_route|websocket)\(\s*["']([^"']*)["']([^)]*)\)/g)) {
         const [, owner, verb, declared, rest] = x;
         let method = verb.toUpperCase();
         if (method === "ROUTE" || method === "API_ROUTE") {
@@ -105,6 +107,8 @@ export function findRoutes(tree: string[], files: Record<string, string>): Route
       for (const r of springRoutes(file, text, springPrefix)) add(r);
     } else if (file.endsWith(".cs")) {
       for (const r of aspnetRoutes(file, text)) add(r);
+    } else if (/router\.ex$/.test(file)) {
+      for (const r of phoenixRoutes(file, text)) add(r);
     } else if (/(^|\/)config\/routes(\/[\w-]+)?\.rb$/.test(file)) {
       for (const r of railsRoutes(file, text, devise)) add(r);
     } else if (/(^|\/)routes\/(api|web)\.php$/.test(file)) {

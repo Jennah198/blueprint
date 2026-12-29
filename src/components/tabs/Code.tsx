@@ -117,7 +117,7 @@ export function BackendTab({ facts }: { facts: Facts }) {
     <div className="space-y-6">
       <StackStrip facts={facts} cats={BACKEND_CATS} />
       <Panel title={api.length ? `${api.length}${facts.routes.length >= MAX_ROUTES ? "+" : ""} ${api.length === 1 ? "endpoint" : "endpoints"} found in the code` : "Endpoints"} right={<SourceTag kind="code" />}>
-        {api.length ? <RouteTable routes={api} /> : <Empty>No server routes were detected automatically. Blueprint reads Next.js, Express, Fastify, Hono, NestJS, FastAPI, Flask, Django, Go, Spring, ASP.NET Core, Rails, Laravel and Telegram bot commands. The AI explanation reads the code directly.</Empty>}
+        {api.length ? <RouteTable routes={api} /> : <Empty>No server routes were detected automatically. Blueprint reads Next.js, Express, Fastify, Hono, NestJS, FastAPI, Flask, Django, Go, Spring, ASP.NET Core, Rails, Laravel, Phoenix and Telegram bot commands. The AI explanation reads the code directly.</Empty>}
       </Panel>
       {facts.env.length > 0 && (
         <Panel title="Environment variables" right={<SourceTag kind="code" />}>
@@ -225,7 +225,7 @@ export function FrontendTab({ facts }: { facts: Facts }) {
   );
 }
 
-const EMPTY_SCHEMA = "No schema files were recognised (supported: Prisma, SQL, Rails schema.rb, Django, SQLAlchemy/SQLModel, Mongoose, TypeORM, Drizzle, Sequelize, GORM, JPA, Entity Framework, Laravel migrations). The AI explanation can still describe the data from the code.";
+const EMPTY_SCHEMA = "No schema files were recognised (supported: Prisma, SQL, Rails schema.rb, Django, SQLAlchemy/SQLModel, Mongoose, TypeORM, Drizzle, Sequelize, GORM, JPA, Entity Framework, Ecto, Laravel migrations). The AI explanation can still describe the data from the code.";
 
 /** Every table with its fields; a filter by table or field name once there are more than 12. */
 function EntityList({ entities }: { entities: Facts["dataModel"]["entities"] }) {
@@ -241,11 +241,11 @@ function EntityList({ entities }: { entities: Facts["dataModel"]["entities"] }) 
       {t && !shown.length && <p className="text-sm text-muted">Nothing matches “{q}”.</p>}
       <div className="grid gap-4 md:grid-cols-2">
         {shown.map((e) => (
-          <div key={e.name} className="rounded-lg border border-line bg-ink/40 p-3">
-            <p className="font-medium">{e.name}</p>
+          <div key={e.name} className="min-w-0 rounded-lg border border-line bg-ink/40 p-3">
+            <p className="break-words font-medium">{e.name}</p>
             <ul className="mt-2 space-y-0.5 font-mono text-[0.75rem]">
               {e.fields.map((f) => (
-                <li key={f.name} className="flex gap-2"><span className={f.pk ? "text-amber" : f.fk ? "text-cyan" : ""}>{f.name}</span><span className="text-faint">{f.type}{f.pk ? " · PK" : ""}{f.fk ? ` → ${f.fk}` : ""}{f.unique ? " · unique" : ""}</span></li>
+                <li key={f.name} className="flex flex-wrap gap-x-2 [overflow-wrap:anywhere]"><span className={f.pk ? "text-amber" : f.fk ? "text-cyan" : ""}>{f.name}</span><span className="min-w-0 text-faint">{f.type}{f.pk ? " · PK" : ""}{f.fk ? ` → ${f.fk}` : ""}{f.unique ? " · unique" : ""}</span></li>
               ))}
             </ul>
           </div>

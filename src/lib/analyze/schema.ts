@@ -41,13 +41,28 @@ function prisma(file: string, text: string, model: DataModel) {
   }
 }
 
+/** The comma-separated parts of a bracketed list starting just after its "(", ignoring commas in nested brackets and quotes. */
+function topLevelParts(text: string, start: number): string[] {
+  const parts: string[] = [];
+  let depth = 0, quote = "", from = start;
+  for (let i = start; i < text.length; i++) {
+    const c = text[i];
+    if (quote) { if (c === quote) quote = ""; continue; }
+    if (c === "'" || c === '"' || c === "`") quote = c;
+    else if (c === "(") depth++;
+    else if (c === ")") { if (depth-- === 0) { parts.push(text.slice(from, i)); return parts.map((p) => p.trim()); } }
+    else if (c === "," && depth === 0) { parts.push(text.slice(from, i)); from = i + 1; }
+  }
+  return []; // never closed: not a table definition we can trust
+}
+
 function sql(file: string, text: string, model: DataModel) {
   const clean = text.replace(/--[^\n]*/g, "").replace(/\/\*[\s\S]*?\*\//g, "");
-  for (const m of clean.matchAll(/create\s+table\s+(?:if\s+not\s+exists\s+)?[`"[]?(?:\w+[`"\]]?\.)?[`"[]?(\w+)[`"\]]?\s*\(([\s\S]*?)\)[^;()]*;/gi)) {
+  for (const m of clean.matchAll(/create\s+table\s+(?:if\s+not\s+exists\s+)?[`"[]?(?:\w+[`"\]]?\.)?[`"[]?(\w+)[`"\]]?\s*\(/gi)) {
     const table = m[1];
     if (model.entities.some((e) => e.name.toLowerCase() === table.toLowerCase())) continue;
     const fields: Field[] = [];
-    const body = m[2].split(/,(?![^()]*\))/).map((s) => s.trim());
+    const body = topLevelParts(clean, m.index + m[0].length);
     for (const col of body) {
       const pkLine = col.match(/^primary\s+key\s*\(([^)]+)\)/i);
       if (pkLine) {
@@ -62,25 +77,26 @@ function sql(file: string, text: string, model: DataModel) {
         continue;
       }
       if (/^(constraint|unique|index|key|check)\b/i.test(col)) continue;
-      const c = col.match(/^[`"]?(\w+)[`"]?\s+([\w]+(?:\s*\([^)]*\))?)(.*)$/s);
+      const c = col.match(/^[`"]?(\w+)[`"]?\s+([\w]+(?:\s*\((?:[^()]|\([^()]*\))*\))?)(.*)$/s);
       if (!c) continue;
       const ref = c[3].match(/references\s+[`"]?(\w+)[`"]?/i);
       fields.push({ name: c[1], type: c[2].toLowerCase(), pk: /primary\s+key/i.test(c[3]), nullable: !/not\s+null|primary\s+key/i.test(c[3]), unique: /\bunique\b/i.test(c[3]), fk: ref?.[1] });
       if (ref) model.relations.push({ from: table, to: ref[1], label: c[1], cardinality: "many-to-one" });
     }
-    model.entities.push({ name: table, fields, source: file });
+    if (fields.length) model.entities.push({ name: table, fields, source: file });
   }
 }
 
 function django(file: string, text: string, model: DataModel) {
-  for (const m of text.matchAll(/^class\s+(\w+)\(([^)]*models\.Model[^)]*|[^)]*Model|[^)]*Abstract(?:Base)?User[^)]*)\):\n((?:[ \t]+.*\n|\s*\n)*)/gm)) {
+  for (const m of text.matchAll(/^class\s+(\w+)\(([^)]*\b\w*Model\b[^)]*|[^)]*Abstract(?:Base)?User[^)]*)\):\n((?:[ \t]+.*\n|\s*\n)*)/gm)) {
     const name = m[1];
     // custom user models extend Django's AbstractUser / AbstractBaseUser instead of models.Model
     if (!/models\.|Model|Abstract(Base)?User/.test(m[2]) || /Meta|Admin|Serializer|Form/.test(name)) continue;
+    if (/^[ \t]+abstract\s*=\s*True/m.test(m[3])) continue; // a base class other models share, not a table
     const fields: Field[] = [{ name: "id", type: "AutoField", pk: true }];
-    for (const f of m[3].matchAll(/^[ \t]+(\w+)\s*=\s*models\.(\w+)\(([^\n]*)/gm)) {
+    for (const f of m[3].matchAll(/^[ \t]+(\w+)\s*=\s*models\.(\w+)\(((?:[^()]|\([^()]*\))*)/gm)) {
       const [, fname, ftype, args] = f;
-      const target = args.match(/^\s*["']?([\w.]+)["']?/)?.[1]?.split(".").pop();
+      const target = args.match(/^\s*["']?([\w.]+)["']?/)?.[1]?.split(".").pop()?.replace(/^AUTH_USER_MODEL$/, "User");
       if (/ForeignKey|OneToOneField/.test(ftype) && target) {
         fields.push({ name: fname, type: ftype, fk: target === "self" ? name : target, nullable: /null\s*=\s*True/.test(args) });
         model.relations.push({ from: name, to: target === "self" ? name : target, label: fname, cardinality: ftype === "OneToOneField" ? "one-to-one" : "many-to-one" });
@@ -92,6 +108,25 @@ function django(file: string, text: string, model: DataModel) {
     }
     if (fields.some((f) => f.pk && f.name !== "id")) fields.shift();
     model.entities.push({ name, fields, source: file });
+  }
+}
+
+/** Ecto (Elixir): schema "users" do field :email, :string; belongs_to :team, App.Team end */
+function ecto(file: string, text: string, model: DataModel) {
+  for (const m of text.matchAll(/^([ \t]*)schema\s+"(\w+)"\s+do\n([\s\S]*?)^\1end\b/gm)) {
+    const mod = [...text.slice(0, m.index).matchAll(/defmodule\s+([\w.]+)\s+do/g)].pop()?.[1];
+    const name = mod?.split(".").pop() ?? m[2];
+    const fields: Field[] = [];
+    if (!/@primary_key\s+false/.test(text.slice(0, m.index))) fields.push({ name: "id", type: "id", pk: true });
+    for (const f of m[3].matchAll(/^\s*(field|belongs_to|has_one|has_many|many_to_many)[ (]+:(\w+\??)(?:\s*,\s*([\w.:]+))?([^\n]*)/gm)) {
+      const [, kind, fname, type = "string", rest] = f;
+      if (kind === "field") { if (!/virtual:\s*true/.test(rest)) fields.push({ name: fname, type: type.replace(/^:/, ""), pk: /primary_key:\s*true/.test(rest) }); continue; }
+      const target = type.split(".").pop()!;
+      if (!/^[A-Z]/.test(target)) continue; // has_many :x, through: [...]
+      if (kind === "belongs_to") fields.push({ name: `${fname}_id`, type: "id", fk: target });
+      model.relations.push({ from: name, to: target, label: fname, cardinality: kind === "belongs_to" ? "many-to-one" : kind === "has_one" ? "one-to-one" : kind === "has_many" ? "one-to-many" : "many-to-many" });
+    }
+    model.entities.push({ name, fields, source: file, table: m[2] });
   }
 }
 
@@ -467,12 +502,13 @@ export function extractDataModel(files: Record<string, string>): DataModel {
     const before = model.entities.length;
     if (file.endsWith(".prisma")) prisma(file, text, model);
     else if (file.endsWith(".sql")) sql(file, text, model);
-    else if (file.endsWith(".py") && /models\.Model|\(\s*Abstract(Base)?User\s*\)/.test(text)) django(file, text, model);
+    else if (file.endsWith(".py") && /models\.Model|\(\s*Abstract(Base)?User\s*\)|from django\.db import [^\n]*\bmodels\b/.test(text)) django(file, text, model);
     else if (file.endsWith(".py") && /(Column\(|mapped_column\(|SQLModel)/.test(text)) sqlalchemy(file, text, model);
     else if (/\.(t|j)s$|\.mjs$|\.cjs$/.test(file) && /(new\s+|mongoose\.)Schema\(/.test(text)) mongoose(file, text, model);
     else if (/\.ts$/.test(file) && /@Entity\s*\(/.test(text) && /typeorm/.test(text)) typeorm(file, text, model);
     else if (/\.(t|j)s$|\.mjs$/.test(file) && /\b(pg|mysql|sqlite)Table\s*\(/.test(text)) drizzle(file, text, model);
     else if (/\.(t|j)s$|\.cjs$|\.mjs$/.test(file) && /\.define\(\s*['"`]\w+['"`]\s*,\s*\{|extends\s+(Sequelize\.)?Model\b|queryInterface\.createTable\(|\.(hasMany|belongsTo|belongsToMany|hasOne)\(/.test(text) && /sequelize/i.test(text)) sequelize(file, text, model);
+    else if (file.endsWith(".ex") && /^\s*schema\s+"\w+"\s+do/m.test(text)) ecto(file, text, model);
     else if (file.endsWith(".rb") && /\bcreate_table\b/.test(text)) rails(file, text, model);
     else if (file.endsWith(".php") && /Schema::create\(/.test(text)) laravel(file, text, model);
     else if (/\.(java|kt)$/.test(file) && /@Entity\b/.test(text)) jpa(file, text, model);

@@ -4,11 +4,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ArrowRight } from "lucide-react";
+import { cloneToPath } from "@/lib/github";
 import { libraryItems } from "@/lib/memory";
 
 /** Same rules as the server (src/lib/github.ts parseRepoInput), so mistakes show up before a request. */
 function parse(input: string): { owner: string; repo: string } | null {
-  let s = input.trim().replace(/\.git$/, "").replace(/\/+$/, "");
+  let s = cloneToPath(input.trim()).replace(/\/+$/, "").replace(/\.git$/i, "");
   s = s.replace(/^https?:\/\/(www\.)?github\.com\//i, "").replace(/^(www\.)?github\.com\//i, "");
   const m = s.match(/^([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))\/([A-Za-z0-9._-]{1,100})(?:[/?#].*)?$/);
   if (!m || m[2] === "." || m[2] === "..") return null;
