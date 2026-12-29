@@ -1,9 +1,11 @@
 "use client";
 
-import { useCallback, useContext, useEffect, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { Evolution, Stage } from "@/lib/analyze/evolution";
+import { flowchart } from "@/lib/diagrams";
 import { api, ApiError } from "@/lib/client";
 import { AiBlock } from "../AiBlock";
+import { Mermaid } from "../Mermaid";
 import { Markdown } from "../Markdown";
 import { Badge, btnSecondary, Panel, RepoContext, SourceTag } from "../ui";
 
@@ -46,7 +48,7 @@ export function EvolutionTab() {
     return (
       <p className="flex items-center gap-2 rounded-xl border border-line bg-paper p-5 text-sm text-muted" aria-live="polite">
         <span className="h-3 w-3 animate-spin rounded-full border border-faint border-t-cyan" aria-hidden />
-        Going back through the history and comparing the code at each point
+        Going back through the history and comparing the code at each point, then finding the commits that mattered. A long history can take half a minute the first time
       </p>
     );
   }
@@ -66,8 +68,9 @@ export function EvolutionTab() {
         {evo.truncated && <p className="mt-2 max-w-3xl text-[13px] leading-6 text-faint">GitHub lists only part of a repository this large, so file counts are minimums and removals aren&apos;t shown.</p>}
       </div>
       {evo.stages.length > 1 && <Growth evo={evo} />}
+      <Replay evo={evo} />
       <ol className="space-y-4">
-        {evo.stages.map((s, i) => <StageCard key={s.sha} s={s} n={i + 1} />)}
+        {evo.stages.map((s, i) => <StageCard key={s.sha} s={s} n={i + 1} last={i === evo.stages.length - 1} />)}
       </ol>
       <AiBlock section="evolution" intro="Tell the story behind these stages: what each one was about, why things likely came in this order, and what you can learn from it.">
         {(d) => (
@@ -160,15 +163,56 @@ function Growth({ evo }: { evo: Evolution }) {
   );
 }
 
-function StageCard({ s, n }: { s: Stage; n: number }) {
+/** The system diagram at every stage where it changed, to step through. */
+function Replay({ evo }: { evo: Evolution }) {
+  const steps = useMemo(() => evo.stages.map((s, i) => ({ s, n: i + 1 })).filter(({ s }, i) => !i || s.system.fresh.length + s.system.changed.length + s.system.gone.length > 0), [evo]);
+  const [at, setAt] = useState(0);
+  const { s, n } = steps[at];
+  const code = useMemo(() => flowchart(s.system.graph.nodes, s.system.graph.edges, "LR", [...s.system.fresh, ...s.system.changed]), [s]);
+  if (steps.length < 2) return null;
+  const labels = (ids: string[]) => s.system.graph.nodes.filter((x) => ids.includes(x.id)).map((x) => x.label).join(", ");
+  return (
+    <section aria-label="How the system took shape" className="space-y-3">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h3 className="text-[15px] font-medium">How the system took shape</h3>
+          <p className="mt-1 text-[13px] text-faint">Step through the stages where the diagram changed. What&apos;s new has a thick, bright outline</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <button onClick={() => setAt(at - 1)} disabled={at === 0} className={btnSecondary}>Back</button>
+          <span className="min-w-14 text-center font-mono text-xs tabular-nums text-muted">{at + 1} of {steps.length}</span>
+          <button onClick={() => setAt(at + 1)} disabled={at === steps.length - 1} className={btnSecondary}>Next</button>
+        </div>
+      </div>
+      <Mermaid code={code} title={`Stage ${n} · ${day(s.to)}`} rev={s.sha} />
+      <p className="text-sm text-muted" aria-live="polite">
+        {at === 0 ? "Where it started." : [
+          s.system.fresh.length ? `New: ${labels(s.system.fresh)}.` : "", s.system.changed.length ? `Changed: ${labels(s.system.changed)}.` : "", s.system.gone.length ? `No longer there: ${s.system.gone.join(", ")}.` : "",
+        ].filter(Boolean).join(" ")}
+      </p>
+    </section>
+  );
+}
+
+function StageCard({ s, n, last }: { s: Stage; n: number; last: boolean }) {
   const { owner, repo } = useContext(RepoContext);
   const rows: [string, React.ReactNode][] = [];
   const chips = (xs: string[], max = 14) => <span className="flex flex-wrap gap-1.5">{xs.slice(0, max).map((x) => <Badge key={x}>{x}</Badge>)}{xs.length > max && <span className="text-xs text-faint">and {xs.length - max} more</span>}</span>;
-  if (s.tech.length) rows.push(["Technology", chips(s.tech)]);
+  const placed = new Set(s.arrivals.flatMap((a) => [...a.tech, ...a.tables]));
+  const tech = s.tech.filter((x) => !placed.has(x)), tables = s.tables.filter((x) => !placed.has(x));
+  if (s.arrivals.length) rows.push([n === 1 ? "What came in, and with which commit" : "What was added, and by which commit", (
+    <ul key="a" className="space-y-3">{s.arrivals.slice(0, 8).map((a) => (
+      <li key={a.sha}>
+        {chips([...a.tech, ...a.tables])}
+        <p className="mt-1 text-[13px] leading-5"><CommitLink sha={a.sha} title={a.title} /> <span className="whitespace-nowrap text-faint">{day(a.date)}</span></p>
+      </li>
+    ))}{s.arrivals.length > 8 && <li className="text-xs text-faint">and {s.arrivals.length - 8} more commits</li>}</ul>
+  )]);
+  if (tech.length) rows.push([placed.size ? "Also new" : "Technology", chips(tech)]);
   if (s.parts.length) rows.push(["New parts", (
     <ul key="p" className="space-y-1">{s.parts.map((p) => <li key={p.path}><span className="font-mono text-[12px] [overflow-wrap:anywhere]">{p.path}</span> <span className="text-faint">{count(p.files, "file")}{p.movedFrom ? `, moved from ${p.movedFrom}` : ""}</span></li>)}</ul>
   )]);
-  if (s.tables.length) rows.push([n === 1 ? "Tables" : "New tables", chips(s.tables)]);
+  if (tables.length) rows.push([n === 1 ? "Tables" : "New tables", chips(tables)]);
   if (s.firsts.length) rows.push(["First seen", s.firsts.join(", ")]);
   const gone = [...s.techGone, ...s.partsGone, ...s.tablesGone];
   if (gone.length) rows.push(["Gone", chips(gone, 10)]);
@@ -183,6 +227,7 @@ function StageCard({ s, n }: { s: Stage; n: number }) {
           className="text-[13px] text-muted underline decoration-line-strong underline-offset-4 transition-colors duration-150 hover:text-chalk">{s.prevSha ? "See the changes" : "See the code then"}</a>
       </div>
       <p className="mt-1 text-[13px] text-faint">{span(s)} · {count(s.commits, "commit")} · {num(s.added)} files added{s.removed ? `, ${num(s.removed)} removed` : ""}{s.moved ? `, ${num(s.moved)} moved` : ""}</p>
+      {!last && s.alive !== null && s.added > 0 && <p className="mt-1 text-[13px] text-faint">{s.alive >= s.added ? "All of its new files are still in the project today" : `${s.alive ? num(s.alive) : "None"} of its ${count(s.added, "new file")} ${s.alive === 1 ? "is" : "are"} still here today, not counting any that were both moved and rewritten`}</p>}
       <div className="mt-4 grid gap-x-8 gap-y-5 md:grid-cols-2">
         {rows.length > 0 && (
           <dl className="space-y-3 text-sm">{rows.map(([k, v]) => <div key={k}><dt className="text-[13px] text-faint">{k}</dt><dd className="mt-1">{v}</dd></div>)}</dl>

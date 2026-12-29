@@ -18,7 +18,7 @@ function palette() {
   const v = (name: string) => css.getPropertyValue(`--color-${name}`).trim();
   return {
     ink: v("ink"), deep: v("ink-deep"), paper: v("paper"), raised: v("paper-2"), chalk: v("chalk"), muted: v("muted"),
-    faint: v("faint"), cyan: v("cyan"), mint: v("mint"), amber: v("amber"), violet: v("violet"), rose: v("rose"),
+    faint: v("faint"), cyan: v("cyan"), mint: v("mint"), amber: v("amber"), violet: v("violet"), rose: v("rose"), mark: v("mark"),
   };
 }
 
@@ -29,7 +29,7 @@ function palette() {
 function recolour(code: string, p: ReturnType<typeof palette>) {
   const map: Record<string, string> = {
     "#11141c": p.paper, "#eef0f5": p.chalk, "#a3a9b8": p.muted, "#62b6ff": p.cyan,
-    "#a99bff": p.violet, "#4cc38a": p.mint, "#e8a64a": p.amber, "#d989c5": p.rose,
+    "#a99bff": p.violet, "#4cc38a": p.mint, "#e8a64a": p.amber, "#d989c5": p.rose, "#ff7a1a": p.mark,
   };
   return code.replace(/#[0-9a-f]{6}\b/gi, (hex) => map[hex.toLowerCase()] ?? hex);
 }
@@ -56,7 +56,7 @@ async function draw(id: string, code: string) {
   return m.render(id, recolour(code, p));
 }
 
-export function Mermaid({ code, title, source = "code" }: { code: string; title: string; source?: "code" | "ai" }) {
+export function Mermaid({ code, title, source = "code", rev }: { code: string; title: string; source?: "code" | "ai"; /** the commit it shows, when that isn't the current one */ rev?: string }) {
   const id = useId().replace(/[^a-zA-Z0-9]/g, "");
   const { owner, repo, sha } = useContext(RepoContext);
   const { resolved } = useTheme(); // redraw when the theme changes
@@ -64,10 +64,12 @@ export function Mermaid({ code, title, source = "code" }: { code: string; title:
   const [error, setError] = useState(false);
   const [showCode, setShowCode] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [actual, setActual] = useState(false);
+  const [chosen, setChosen] = useState<boolean | null>(null);
   // a wide diagram (a big schema) is shrunk to fit; offer it at its real size, scrolled sideways
   const width = Number(svg.match(/viewBox="[\d.-]+ [\d.-]+ ([\d.]+)/)?.[1] ?? 0);
-  const wide = width > 1150;
+  const phone = width > 0 && window.innerWidth < 640; // only known once a diagram is drawn, in the browser
+  const wide = width > (phone ? 480 : 1150);
+  const actual = wide && (chosen ?? phone); // shrunk to a phone's width the labels can't be read
 
   useEffect(() => {
     let alive = true;
@@ -83,7 +85,7 @@ export function Mermaid({ code, title, source = "code" }: { code: string; title:
         <span className="text-[13px] text-muted">{title}</span>
         <span className="flex gap-1">
           {wide && !showCode && !error && (
-            <button onClick={() => setActual((v) => !v)} className={btnQuiet} aria-pressed={actual} title={actual ? "Fit the diagram to the page" : "Show the diagram at its real size and scroll sideways"}>
+            <button onClick={() => setChosen(!actual)} className={btnQuiet} aria-pressed={actual} title={actual ? "Fit the diagram to the page" : "Show the diagram at its real size and scroll sideways"}>
               {actual ? <Minimize2 size={14} strokeWidth={1.5} aria-hidden /> : <Maximize2 size={14} strokeWidth={1.5} aria-hidden />}
               {actual ? "Fit" : "Actual size"}
             </button>
@@ -114,7 +116,7 @@ export function Mermaid({ code, title, source = "code" }: { code: string; title:
           <TitleBlock className="mx-3 mb-3 ml-auto w-fit max-w-full" rows={[
             ["Sheet", title.split(/[(·]/)[0].trim()],
             ["Of", `${owner}/${repo}`],
-            ["Rev", sha.slice(0, 7)],
+            ["Rev", (rev ?? sha).slice(0, 7)],
             ["Source", source === "code" ? "the code" : "AI, check the files"],
           ]} />
         )}

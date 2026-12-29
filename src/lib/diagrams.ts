@@ -41,7 +41,7 @@ const CLASS_DEFS = [
   "classDef ai fill:#11141c,stroke:#d989c5,stroke-width:1.5px,color:#eef0f5",
 ];
 
-export function flowchart(nodes: DNode[], edges: DEdge[], direction: "LR" | "TD" = "LR"): string {
+export function flowchart(nodes: DNode[], edges: DEdge[], direction: "LR" | "TD" = "LR", mark: string[] = []): string {
   const idMap = new Map<string, string>();
   nodes.slice(0, 24).forEach((n, i) => idMap.set(n.id, `n${i}`));
   const lines = [`flowchart ${direction}`];
@@ -55,7 +55,9 @@ export function flowchart(nodes: DNode[], edges: DEdge[], direction: "LR" | "TD"
     if (!a || !b) continue;
     lines.push(e.label ? `  ${a} -->|"${clean(e.label, 40)}"| ${b}` : `  ${a} --> ${b}`);
   }
-  return [...lines, ...CLASS_DEFS.map((c) => "  " + c)].join("\n");
+  const marked = mark.map((id) => idMap.get(id)).filter(Boolean);
+  if (marked.length) lines.push(`  class ${marked.join(",")} fresh`);
+  return [...lines, ...CLASS_DEFS.map((c) => "  " + c), ...(marked.length ? ["  classDef fresh stroke:#ff7a1a,stroke-width:3px"] : [])].join("\n");
 }
 
 const CARD: Record<string, string> = {

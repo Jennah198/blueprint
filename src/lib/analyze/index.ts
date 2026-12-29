@@ -130,7 +130,7 @@ function detectStack(manifests: Manifest[], tree: string[], weight?: Map<string,
   return out;
 }
 
-function buildArchitecture(stack: StackItem[], routes: Route[], compose: ComposeService[], langs: string[], weight: Map<string, number>): Graph {
+export function buildArchitecture(stack: StackItem[], routes: Route[], compose: ComposeService[], langs: string[], weight: Map<string, number>): Graph {
   const nodes: GraphNode[] = [];
   const edges: GraphEdge[] = [];
   const ids = new Set(stack.map((s) => s.id));

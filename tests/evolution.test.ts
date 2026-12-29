@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { buildEvolution, choosePoints, commitTitle, evolutionDigest, partNamer, pointFiles, type History, type HistoryCommit, type HistoryPoint } from "@/lib/analyze/evolution";
-import { fetchHistory } from "@/lib/history";
+import { fetchHistory, traceArrivals } from "@/lib/history";
 import type { RepoMeta } from "@/lib/github";
 import type { Facts } from "@/lib/analyze";
 import { verifySection } from "@/lib/llm/verify";
@@ -64,6 +64,52 @@ describe("evolution", () => {
   });
   test("only dependency and schema files are read", () => {
     expect(pointFiles(["package.json", "src/a.ts", "docs/package.json", "prisma/schema.prisma"].map((path) => ({ path, size: 5 })))).toEqual(["package.json", "prisma/schema.prisma"]);
+  });
+});
+
+describe("what brought it, what lasted, what it looked like", () => {
+  test("a traced commit moves a late sighting to the stage it really came in", () => {
+    const e = buildEvolution({ ...history, arrivals: [{ kind: "tech", name: "PostgreSQL", sha: "sha0", date: at(0), message: "Initial commit" }, { kind: "tech", name: "React", sha: "sha1", date: at(1), message: commits[1].message }] });
+    expect(e.stages[0].tech).toEqual(["Express", "PostgreSQL"]);
+    expect(e.stages[1].arrivals).toEqual([{ sha: "sha1", date: at(1), title: "Add login page", tech: ["React"], tables: [] }]);
+    expect(evolutionDigest(e)).toContain('Brought in by "Add login page": React');
+  });
+  test("files are followed through a move to today", () => {
+    const e = buildEvolution(history);
+    expect(e.stages.map((s) => [s.alive, s.added])).toEqual([[4, 4], [4, 4], [0, 0]]);
+  });
+  test("the system diagram gains and changes pieces", () => {
+    const [a, b, c] = buildEvolution(history).stages.map((s) => s.system);
+    expect(a.fresh).toEqual([]);
+    expect(b.fresh).toEqual(["client", "db-postgres"]);
+    expect(c).toMatchObject({ fresh: [], changed: ["server"], gone: [] });
+  });
+});
+
+describe("tracing a technology to its commit", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const meta = { owner: "o", name: "r", sha: "v5" } as RepoMeta;
+  const points = [point({ ...commit(5, "x"), sha: "v5" }, { "app/package.json": pkg("react", "stripe") })];
+  /** v1 creates package.json with react; v3 moves it to app/; v4 adds stripe. */
+  const serve = (broken = "") => vi.stubGlobal("fetch", async (u: string) => {
+    const url = new URL(u), c = (sha: string) => ({ sha, commit: { message: `m ${sha}`, author: { date: at(1) } } });
+    if (url.hostname === "raw.githubusercontent.com") {
+      const sha = url.pathname.split("/")[3];
+      if (sha === broken) return new Response("", { status: 404 });
+      return new Response(sha >= "v4" ? pkg("react", "stripe") : pkg("react"));
+    }
+    if (url.pathname.endsWith("/commits/v3")) return Response.json({ parents: [{ sha: "v2" }], files: [{ filename: "app/package.json", previous_filename: "package.json" }] });
+    if (url.pathname.endsWith("/commits/v1")) return Response.json({ parents: [], files: [{ filename: "package.json" }] });
+    return Response.json(url.searchParams.get("path") === "package.json" ? ["v2", "v1"].map(c) : ["v5", "v4", "v3"].map(c));
+  });
+  test("finds the commit, and follows a moved file back", async () => {
+    serve();
+    const found = await traceArrivals(meta, points);
+    expect(Object.fromEntries(found.map((x) => [x.name, x.sha]))).toEqual({ Stripe: "v4", React: "v1" });
+  });
+  test("says nothing when a version can't be read", async () => {
+    serve("v3");
+    expect(await traceArrivals(meta, points)).toEqual([]);
   });
 });
 

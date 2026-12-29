@@ -1,5 +1,5 @@
 /** Reads a repository's past from GitHub: its commits, and the state of the code at a few points along the way. */
-import { choosePoints, pointFiles, type History, type HistoryCommit, type HistoryPoint } from "./analyze/evolution";
+import { choosePoints, namesIn, pointFiles, toTrace, type Arrival, type History, type HistoryCommit, type HistoryPoint } from "./analyze/evolution";
 import { gh, ghJson, ghRaw, readFiles, RepoError, type RepoMeta } from "./github";
 
 type GhCommit = { sha: string; commit: { message: string; author: { name?: string; date: string } | null } };
@@ -55,8 +55,65 @@ export async function fetchHistory(meta: RepoMeta, token?: string): Promise<Hist
     commit: c, truncated: cut.has(c.sha), tree: tree.map(({ path, blob }) => ({ path, blob })),
     files: Object.fromEntries(paths.filter((p) => known.has(blobOf.get(p)!)).map((p) => [p, known.get(blobOf.get(p)!)!])),
   }));
-  return { total, commits, complete: pages <= MAX_COMMIT_PAGES, points };
+  return { total, commits, complete: pages <= MAX_COMMIT_PAGES, points, arrivals: await traceArrivals(meta, points, token) };
 }
+
+const TRACE_JOBS = 20;
+const TRACE_MS = 10_000;
+
+/**
+ * Finds the commit that brought in each technology and table, by halving through the versions of the file that
+ * names it. A file that was moved is followed to its old place. Anything not certain, or not found in time, is
+ * left out: the stage it arrived in is known either way.
+ */
+export async function traceArrivals(meta: RepoMeta, points: HistoryPoint[], token?: string): Promise<Arrival[]> {
+  const base = `/repos/${meta.owner}/${meta.name}`;
+  const stopAt = Date.now() + TRACE_MS;
+  const out: Arrival[] = [];
+  const texts = new Map<string, Promise<ReturnType<typeof namesIn> | null>>();
+  const at = (sha: string, path: string) => {
+    const key = `${sha} ${path}`;
+    let hit = texts.get(key);
+    if (!hit) texts.set(key, hit = readFiles({ ...meta, sha }, [path], token).then((r) => path in r ? namesIn(path, r[path]) : null).catch(() => null));
+    return hit;
+  };
+  await pool(toTrace(points).slice(0, TRACE_JOBS), 10, async (job) => {
+    let path = job.path, from = points[job.point].commit.sha;
+    let open = [...job.tech.map((name) => ({ kind: "tech" as const, name })), ...job.tables.map((name) => ({ kind: "tables" as const, name }))];
+    try {
+      // each round reads one page of the file's history, or the history of the place it was moved from
+      for (let round = 0; round < 4 && open.length && Date.now() < stopAt; round++) {
+        const versions = await gh<GhCommit[]>(`${base}/commits?per_page=${PER_PAGE}&sha=${from}&path=${encodeURIComponent(path)}`, token); // newest first
+        if (!versions.length) return;
+        const oldest = versions[versions.length - 1];
+        const start = await at(oldest.sha, path);
+        if (!start) return; // couldn't read it: nothing certain can be said
+        const older = open.filter((x) => start[x.kind].has(x.name));
+        await pool(open.filter((x) => !start[x.kind].has(x.name)), 8, async (x) => {
+          let lo = 0, hi = versions.length - 1; // versions[lo] has it (checked below), versions[hi] doesn't
+          if (!(await at(versions[0].sha, path))?.[x.kind].has(x.name)) return;
+          while (hi - lo > 1) {
+            if (Date.now() > stopAt) return;
+            const mid = (lo + hi) >> 1, names = await at(versions[mid].sha, path);
+            if (!names) return;
+            if (names[x.kind].has(x.name)) lo = mid; else hi = mid;
+          }
+          out.push(arrival(x, versions[lo]));
+        });
+        if (!older.length) return;
+        const detail = await gh<{ parents: { sha: string }[]; files?: { filename: string; previous_filename?: string }[] }>(`${base}/commits/${oldest.sha}`, token);
+        const before = detail.files?.find((f) => f.filename === path)?.previous_filename;
+        if (versions.length < PER_PAGE && !before) { out.push(...older.map((x) => arrival(x, oldest))); return; } // the file began with it
+        if (!detail.parents[0]) return;
+        open = older; from = detail.parents[0].sha; path = before ?? path;
+      }
+    } catch { /* a slow or refused lookup only costs this detail */ }
+  });
+  return out;
+}
+
+const arrival = (x: { kind: Arrival["kind"]; name: string }, c: GhCommit): Arrival =>
+  ({ ...x, sha: c.sha, date: c.commit.author?.date ?? "", message: c.commit.message.slice(0, 600) });
 
 async function pool<T>(items: T[], width: number, run: (x: T) => Promise<void>) {
   let i = 0;

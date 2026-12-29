@@ -171,7 +171,7 @@ export function verifySection<K extends SectionId>(section: K, input: SectionDat
         if (!stage || seen.has(p.stage)) return false;
         seen.add(p.stage);
         const quote = flat(p.evidence);
-        const hit = quote.length >= 6 ? stage.notable.find((c) => flat(c.title).includes(quote)) : undefined;
+        const hit = quote.length >= 6 ? [...stage.arrivals, ...stage.notable].find((c) => flat(c.title).includes(quote)) : undefined;
         p.sha = hit?.sha ?? "";
         if (hit) { p.evidence = hit.title; return true; }
         const had = !!p.evidence;
