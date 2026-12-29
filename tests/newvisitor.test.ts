@@ -153,3 +153,66 @@ describe("downloads that fail", () => {
     expect(Object.keys(await readFiles(meta, paths))).toHaveLength(39);
   });
 });
+
+describe("routes that were missing or cut short", () => {
+  const list = (files: Record<string, string>) => findRoutes(Object.keys(files), files).map((r) => `${r.method} ${r.path}`);
+  test("Flamego groups in nested functions, combos, and a package mounted elsewhere (gogs)", () => {
+    expect(list({
+      "api/v1/api.go": 'package v1\n\nfunc RegisterRoutes(f *flamego.Flame) {\n\tf.Group("/api/v1", func() {\n\t\tf.Get("/search", s)\n\t\tf.Group("/users/{name}", func() {\n\t\t\tf.Get("", u)\n\t\t\tf.Combo("/keys").\n\t\t\t\tGet(list).\n\t\t\t\tPost(bind(x{}), create)\n\t\t\tc.Header.Get("Accept")\n\t\t}, auth())\n\t})\n}\n',
+      "lfs/route.go": 'package lfs\n\nfunc RegisterRoutes(log *Logger, f *flamego.Flame) {\n\tf.Post("/objects/batch", b)\n}\n',
+      "web/web.go": 'package web\n\nfunc mount(log *Logger, f *flamego.Flame) {\n\tf.Group("/{owner}/{repo}", func() {\n\t\tf.Group("/info/lfs", func() {\n\t\t\tlfs.RegisterRoutes(log.Scoped("lfs"), f)\n\t\t})\n\t})\n\tapiv1.RegisterRoutes(f)\n}\n',
+    })).toEqual(["GET /api/v1/search", "GET /api/v1/users/{name}", "GET /api/v1/users/{name}/keys", "POST /api/v1/users/{name}/keys", "POST /{owner}/{repo}/info/lfs/objects/batch"]);
+  });
+  test("Chi's r.Route, and method patterns of the standard library", () => {
+    expect(list({ "main.go": 'package main\n\nfunc main() {\n\tr.Route("/articles", func(r chi.Router) {\n\t\tr.Get("/", l)\n\t\tr.Route("/{id}", func(r chi.Router) {\n\t\t\tr.Put("/", u)\n\t\t})\n\t})\n\tmux.HandleFunc("GET /health", h)\n}\n' }))
+      .toEqual(["GET /articles", "PUT /articles/{id}", "GET /health"]);
+  });
+  test("Gorilla subrouters named in one file and used in another (mattermost)", () => {
+    expect(list({
+      "api4/api.go": 'package api4\n\nfunc Init() {\n\tapi.R.Root = srv.Router.PathPrefix(model.APISuffix).Subrouter()\n\tapi.R.Users = api.R.Root.PathPrefix("/users").Subrouter()\n\tapi.R.User = api.R.Users.PathPrefix("/{user_id:[A-Za-z0-9]{26}}").Subrouter()\n}\n',
+      "api4/user.go": 'package api4\n\nfunc (api *API) InitUser() {\n\tapi.R.Users.Handle("", api.H(create, x)).Methods(http.MethodPost)\n\tapi.R.User.Handle("/image", api.H(img)).Methods("GET", "DELETE")\n}\n',
+    })).toEqual(["POST /{APISuffix}/users", "GET /{APISuffix}/users/{user_id}/image", "DELETE /{APISuffix}/users/{user_id}/image"]);
+  });
+  test("Django patterns split over strings read as paths (saleor)", () => {
+    expect(list({ "x/urls.py": 'urlpatterns = [\n  re_path(\n    r"^plugins/(?P<slug>[.0-9A-Za-z_\\-]+)/"\n    r"(?P<id>\\d+)/",\n    hook,\n  ),\n  re_path((r"^t/(?P<size>\\d+)/" r"(?:(?P<format>[a-z]+)/)?"), t),\n  re_path(r"^\\.well-known/jwks.json$", jwks),\n  path("a/<int:pk>/", v),\n]\n' }))
+      .toEqual(["ANY /plugins/<slug>/<id>/", "ANY /t/<size>/[<format>/]", "ANY /.well-known/jwks.json", "ANY /a/<int:pk>/"]);
+  });
+  test("Express apps mounted by lazyUse and without a path (ghost)", () => {
+    expect(list({
+      "web/parent.js": 'app.lazyUse("/ghost/api", require("./api"));', "web/api/index.js": 'module.exports = require("./app");',
+      "web/api/app.js": 'apiApp.lazyUse("/admin/", require("./admin/app"));', "web/api/admin/app.js": 'const routes = require("./routes");\napiApp.use(routes());',
+      "web/api/admin/routes.js": 'router.get("/posts", list);',
+    })).toEqual(["GET /ghost/api/admin/posts"]);
+  });
+  test("Express mounted at a constant: its value, or its name when that file wasn't read", () => {
+    const f = { "app.js": 'app.use(BASE_PATH, require("./r"));', "r.js": 'router.get("/x", h);' };
+    expect(list(f)).toEqual(["GET /{BASE_PATH}/x"]);
+    expect(list({ ...f, "c.js": 'const BASE_PATH = "/api";' })).toEqual(["GET /api/x"]);
+  });
+  test("versions of a page kept in pages/index/ are not pages (create-t3-app)", () => {
+    expect(list({ "package.json": '{"dependencies":{"next":"1"}}', "pages/index/with-tw.tsx": "export default X", "pages/index/index.tsx": "export default X" })).toEqual(["PAGE /index"]);
+  });
+  test("route maps are read even behind many models and migrations", () => {
+    const many = [...Array(120)].flatMap((_, i) => [{ path: `server/ch/db/migrations/pg/${i}_x.up.sql`, size: 100 }, { path: `server/ch/db/migrations/pg/${i}_x.down.sql`, size: 100 }]);
+    const api = ["api", "user", "team"].map((n) => ({ path: `server/ch/api4/${n}.go`, size: 100 }));
+    const got = chooseFiles([...many, ...api, ...[...Array(200)].map((_, i) => ({ path: `core/models/m${i}.js`, size: 100 })), { path: "core/server/web/api/admin/routes.js", size: 100 }]);
+    expect(got).toEqual(expect.arrayContaining([...api.map((a) => a.path), "core/server/web/api/admin/routes.js"]));
+    expect(got.filter((p) => p.endsWith(".down.sql"))).toEqual([]);
+  });
+});
+
+describe("table definitions", () => {
+  test("Entity Framework columns inherited from a base class (jellyfin)", () => {
+    const m = extractDataModel({
+      "Other/Book.cs": "class Book { }", "Db/AppDbContext.cs": "class AppDbContext : DbContext { public DbSet<Book> Books => Set<Book>(); }",
+      "Db/Entities/Book.cs": "public class Book : Item, IHas { public string Isbn { get; set; } }", "Db/Entities/Item.cs": "public abstract class Item { public int Id { get; set; } }",
+    });
+    expect(m.entities[0]).toMatchObject({ name: "Book", source: "Db/Entities/Book.cs" });
+    expect(m.entities[0].fields.map((f) => f.name)).toEqual(["Id", "Isbn"]);
+  });
+  test("tables written as a plain object (ghost)", () => {
+    const m = extractDataModel({ "data/schema/schema.ts": "const schema = {\n  posts: {\n    id: { type: 'string', maxlength: 24, nullable: false, primary: true },\n    // it's the letter\n    letter_id: {\n      type: 'string',\n      references: 'newsletters.id',\n      validations: { isIn: [['a', 'b']] },\n    },\n    '@@INDEXES@@': [['id']],\n  },\n  newsletters: {\n    id: { type: 'string', primary: true },\n  },\n} as const;\n" });
+    expect(m.entities.map((e) => [e.name, e.fields.map((f) => f.name)])).toEqual([["posts", ["id", "letter_id"]], ["newsletters", ["id"]]]);
+    expect(m.relations).toMatchObject([{ from: "posts", to: "newsletters" }]);
+  });
+});

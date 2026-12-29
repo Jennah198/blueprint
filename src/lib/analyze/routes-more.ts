@@ -450,30 +450,142 @@ export function fileRouterPage(file: string, remix: boolean): Route | null {
  */
 export function goMounts(files: Record<string, string>): Map<string, string[]> {
   const out = new Map<string, string[]>();
-  const put = (fn: string, prefix: string) => { const l = out.get(fn) ?? []; if (!l.includes(prefix)) l.push(prefix); out.set(fn, l); };
+  const quals = new Map<string, Set<string>>(); // which packages a function of this name is called from: lfs.RegisterRoutes, v1.RegisterRoutes
+  const add = (key: string, prefix: string) => { const l = out.get(key) ?? []; if (!l.includes(prefix)) l.push(prefix); out.set(key, l); };
+  const put = (pkg: string | undefined, fn: string, prefix: string) => { add(fn, prefix); if (pkg) add(`${pkg}.${fn}`, prefix); };
   for (const [file, text] of Object.entries(files)) {
     if (!file.endsWith(".go") || /_test\.go$/.test(file)) continue;
-    const groups = new Map<string, string>();
-    for (const g of text.matchAll(/(\w+)\s*:?=\s*(\w+)\.Group\(\s*"([^"]*)"/g)) groups.set(g[1], join(groups.get(g[2]) ?? "", g[3]));
+    for (const c of text.matchAll(/\b(\w+)\.([A-Z]\w*)\(/g)) quals.set(c[2], (quals.get(c[2]) ?? new Set()).add(c[1]));
+    const groups = goGroups(text);
     // Register(v1.Group("/users")) and pkg.Register(r.Group("/x"))
-    for (const c of text.matchAll(/(?:\b\w+\.)?\b([A-Z]\w*|[a-z]\w*)\(\s*(\w+)\.Group\(\s*"([^"]*)"\s*\)\s*\)/g)) {
-      if (/^(Group|Use|Handle)$/.test(c[1])) continue;
-      put(c[1], join(groups.get(c[2]) ?? "", c[3]));
+    for (const c of text.matchAll(/(?:\b(\w+)\.)?\b([A-Z]\w*|[a-z]\w*)\(\s*(\w+)\.Group\(\s*"([^"]*)"\s*\)\s*\)/g)) {
+      if (/^(Group|Use|Handle)$/.test(c[2])) continue;
+      put(c[1], c[2], join(groups.get(c[3]) ?? "", c[4]));
     }
     // Register(v1) with v1 a known group
-    for (const c of text.matchAll(/(?:\b\w+\.)?\b(\w+)\(\s*(\w+)\s*\)/g)) {
-      const prefix = groups.get(c[2]);
-      if (prefix && !/^(Group|Use|Run|len|append|Handle|Static)$/.test(c[1])) put(c[1], prefix);
+    for (const c of text.matchAll(/(?:\b(\w+)\.)?\b(\w+)\(\s*(\w+)\s*\)/g)) {
+      const prefix = groups.get(c[3]);
+      if (prefix && !/^(Group|Use|Run|len|append|Handle|Static)$/.test(c[2])) put(c[1], c[2], prefix);
     }
+    // f.Group("/lfs", func() { lfs.RegisterRoutes(logger, f) })
+    const closures = goClosures(text);
+    for (const g of closures) {
+      for (const c of text.slice(g.start, g.end).matchAll(/(?:\b(\w+)\.)?\b([A-Za-z]\w*)\(([^\n]*)\)\s*(?=\n|$)/g)) {
+        if (/^(Group|Route|Use|Get|Post|Put|Patch|Delete|Combo|Handle|HandleFunc|Mount|func)$/.test(c[2])) continue;
+        const at = goPrefixAt(closures, g.start + c.index);
+        if (at.inner === g && c[3].split(",").some((x) => at.names.has(x.trim()))) put(c[1], c[2], at.prefix);
+      }
+    }
+  }
+  // two packages with a function of the same name: only the package can tell them apart
+  for (const [fn, q] of quals) if (q.size > 1) out.delete(fn);
+  return out;
+}
+
+const goGroups = (text: string) => {
+  const groups = new Map<string, string>();
+  for (const g of text.matchAll(/(\w+)\s*:?=\s*(\w+)\.Group\(\s*"([^"]*)"/g)) groups.set(g[1], join(groups.get(g[2]) ?? "", g[3]));
+  return groups;
+};
+
+type GoClosure = { start: number; end: number; prefix: string; receiver: string; param: string };
+
+/** Groups written as nested functions: f.Group("/users", func() { ... }) in Flamego, r.Route("/users", func(r chi.Router) { ... }) in Chi. */
+function goClosures(text: string): GoClosure[] {
+  const out: GoClosure[] = [];
+  for (const m of text.matchAll(/\b(\w+)\.(?:Group|Route)\(\s*"([^"]*)"\s*,\s*func\(\s*(\w*)/g)) {
+    const open = text.indexOf("(", m.index);
+    const block = matchBlock(text, open);
+    if (block) out.push({ start: open, end: open + block.length, prefix: m[2], receiver: m[1], param: m[3] });
   }
   return out;
 }
 
-/** The function a route line sits in, and the name of its router parameter: func Register(router *gin.RouterGroup). */
+function goPrefixAt(closures: GoClosure[], at: number): { prefix: string; names: Set<string>; root?: string; inner?: GoClosure } {
+  const around = closures.filter((c) => c.start < at && at < c.end).sort((a, b) => a.start - b.start);
+  return {
+    prefix: around.reduce((p, c) => join(p, c.prefix), ""), names: new Set(around.flatMap((c) => [c.receiver, c.param]).filter(Boolean)),
+    root: around[0]?.receiver, inner: around[around.length - 1],
+  };
+}
+
+/** The function a route line sits in, and the name of its router parameter: func Register(log *Logger, router *gin.RouterGroup). */
 export function goEnclosing(text: string, at: number): { fn: string; param: string } | null {
   let best: { fn: string; param: string } | null = null;
-  for (const f of text.slice(0, at).matchAll(/\nfunc\s+(?:\([^)]*\)\s*)?(\w+)\s*\(\s*(\w+)\s+\*?[\w.]*(?:RouterGroup|Engine|Group|Router|Mux|ServeMux|App)\b/g)) best = { fn: f[1], param: f[2] };
+  for (const f of text.slice(0, at).matchAll(/\nfunc\s+(?:\([^)]*\)\s*)?(\w+)\s*\(([^)]*)\)/g)) {
+    const p = f[2].match(/(\w+)\s+\*?[\w.]*(?:RouterGroup|Engine|Group|Router|Mux|ServeMux|App|Flame|Macaron|Echo)\b/);
+    best = p ? { fn: f[1], param: p[1] } : null;
+  }
   return best;
+}
+
+/** Gorilla subrouters, shared by the files of a folder: api.Users = api.Root.PathPrefix("/users").Subrouter() */
+export function goSubrouters(files: Record<string, string>): Map<string, Map<string, string>> {
+  const consts = new Map<string, string>();
+  const go = Object.entries(files).filter(([p]) => p.endsWith(".go") && !p.endsWith("_test.go"));
+  for (const [, t] of go) for (const m of t.matchAll(/^\s*(?:const\s+|var\s+)?(\w+)\s*(?:string\s*)?=\s*"(\/[^"]*)"/gm)) if (!consts.has(m[1])) consts.set(m[1], m[2]);
+  const dirs = new Map<string, Map<string, string>>();
+  for (const [file, t] of go) {
+    const dir = file.slice(0, file.lastIndexOf("/") + 1);
+    for (const m of t.matchAll(/([\w.]+)\s*:?=\s*([\w.]+)\.PathPrefix\(\s*(?:"([^"]*)"|([\w.]+))\s*\)\.Subrouter\(\)/g)) {
+      const map = dirs.get(dir) ?? new Map<string, string>();
+      dirs.set(dir, map);
+      const last = (x: string) => x.split(".").pop()!;
+      // a constant from a file that wasn't read is shown by its name, so the path isn't passed off as complete
+      const own = m[3] ?? consts.get(last(m[4])) ?? `/{${last(m[4])}}`;
+      map.set(last(m[1]), join(map.get(last(m[2])) ?? "", own));
+    }
+  }
+  return dirs;
+}
+
+/** Go routes: Gin, Echo, Fiber, Chi, Gorilla, Flamego and the standard library. */
+export function goRoutes(file: string, text: string, mounts: Map<string, string[]>, subrouters: Map<string, Map<string, string>>): Route[] {
+  const out: Route[] = [];
+  const groups = goGroups(text);
+  const closures = goClosures(text);
+  const subs = subrouters.get(file.slice(0, file.lastIndexOf("/") + 1));
+  const pkg = text.match(/^package\s+(\w+)/m)?.[1];
+  // {id:[0-9]+} is {id}; "/feed/" and "/feed" (Gin often declares both) are one route here
+  const tidy = (p: string) => { const t = p.replace(/\{(\w+):(?:[^{}]|\{[^{}]*\})*\}/g, "{$1}"); return t.length > 1 ? t.replace(/\/+$/, "") || "/" : t || "/"; };
+  const push = (method: string, declared: string, at: number, receiver: string) => {
+    const c = goPrefixAt(closures, at);
+    const inClosure = c.names.has(receiver);
+    const root = inClosure ? c.root! : receiver;
+    const known = groups.get(root) ?? subs?.get(root);
+    // a router passed in from elsewhere: func Register(router *gin.RouterGroup) { router.GET("/feed", ...) }
+    const enc = known === undefined ? goEnclosing(text, at) : null;
+    const mounted = enc && enc.param === root ? mounts.get(`${pkg}.${enc.fn}`) ?? mounts.get(enc.fn) : undefined;
+    // "" only makes sense under a group; other text ("Accept") is some other Get()
+    if (!declared.startsWith("/") && (known === undefined && !mounted && !(inClosure && declared === ""))) return;
+    for (const base of mounted?.length ? mounted : [known ?? ""]) {
+      const prefix = inClosure ? join(base, c.prefix) : base;
+      const path = tidy(prefix ? join(prefix, declared) : declared);
+      out.push({ method, path, file, kind: "api", ...(prefix && prefix !== "/" ? { declared: tidy(declared) } : {}) });
+    }
+  };
+  for (const x of text.matchAll(/(\w+)\.(GET|POST|PUT|PATCH|DELETE|Get|Post|Put|Patch|Delete|HandleFunc|Handle)\(\s*"([^"]*)"/g)) {
+    if (!/^Handle/.test(x[2])) { push(x[2].toUpperCase(), x[3], x.index, x[1]); continue; }
+    const std = x[3].match(/^(GET|POST|PUT|PATCH|DELETE|HEAD) (\/.*)$/); // Go 1.22: mux.HandleFunc("GET /users/{id}", ...)
+    if (std) { push(std[1], std[2], x.index, x[1]); continue; }
+    // Gorilla: .Handle("/x", h).Methods("GET", http.MethodPost)
+    const open = text.indexOf("(", x.index);
+    const end = open + (matchBlock(text, open)?.length ?? 1);
+    const ms = text.slice(end, end + 200).match(/^\s*\.\s*Methods\(([^)]*)\)/)?.[1].match(/GET|POST|PUT|PATCH|DELETE|HEAD|Get|Post|Put|Patch|Delete|Head/g);
+    for (const m of ms ?? ["ANY"]) push(m.toUpperCase(), x[3], x.index, x[1]);
+  }
+  // Flamego and Macaron: f.Combo("/keys").Get(list).Post(create)
+  for (const x of text.matchAll(/(\w+)\.Combo\(\s*"([^"]*)"/g)) {
+    let i = text.indexOf("(", x.index);
+    for (;;) {
+      i += matchBlock(text, i)?.length ?? text.length;
+      const next = text.slice(i, i + 200).match(/^\s*\.\s*(\w+)(?=\()/);
+      if (!next) break;
+      if (/^(Get|Post|Put|Patch|Delete)$/.test(next[1])) push(next[1].toUpperCase(), x[2], x.index, x[1]);
+      i += next[0].length;
+    }
+  }
+  return out;
 }
 
 /** Phoenix (Elixir): scope "/api" do ... get "/users", UserController, :index ... resources "/posts", PostController ... end */

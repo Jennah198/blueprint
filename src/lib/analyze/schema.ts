@@ -111,6 +111,34 @@ function django(file: string, text: string, model: DataModel) {
   }
 }
 
+/** Tables written as a plain object, as in Ghost: { posts: { id: { type: "string", primary: true }, ... }, ... } */
+function objectTables(file: string, text: string, model: DataModel) {
+  const at = text.search(/^(?:(?:export\s+)?(?:const|let|var)\s+\w+[^=\n]*|module\.exports\s*|export\s+default\s*)=?\s*\{\s*$/m);
+  const obj = at >= 0 ? matchBlock(text, text.indexOf("{", at), 1_000_000) : null;
+  if (!obj) return;
+  const entries = (o: string) => {
+    const out: [string, string][] = [];
+    const re = /(?:^|[{,])\s*(?:\/\/[^\n]*\n\s*)*["']?(@@\w+@@|\w+)["']?\s*:\s*(?=\{)/g;
+    re.lastIndex = 0;
+    for (let m = re.exec(o); m; m = re.exec(o)) {
+      const v = matchBlock(o, re.lastIndex, 1_000_000);
+      if (!v) break;
+      out.push([m[1], v]);
+      re.lastIndex += v.length; // skip what's inside this entry
+    }
+    return out;
+  };
+  const tables = entries(obj).map(([name, body]) => ({ name, cols: entries(body).filter(([n, c]) => !n.startsWith("@@") && /\btype:\s*["']\w+["']/.test(c)) })).filter((t) => t.cols.length);
+  if (tables.length < 2) return;
+  for (const { name, cols } of tables) {
+    model.entities.push({ name, source: file, fields: cols.map(([n, c]) => {
+      const ref = c.match(/references:\s*["'](\w+)\./)?.[1];
+      if (ref) model.relations.push({ from: name, to: ref, label: n, cardinality: "many-to-one" });
+      return { name: n, type: c.match(/\btype:\s*["'](\w+)["']/)![1], pk: /primary:\s*true/.test(c), nullable: /nullable:\s*true/.test(c), unique: /unique:\s*true/.test(c), fk: ref };
+    }) });
+  }
+}
+
 /** Ecto (Elixir): schema "users" do field :email, :string; belongs_to :team, App.Team end */
 function ecto(file: string, text: string, model: DataModel) {
   for (const m of text.matchAll(/^([ \t]*)schema\s+"(\w+)"\s+do\n([\s\S]*?)^\1end\b/gm)) {
@@ -180,11 +208,11 @@ function sqlalchemy(file: string, text: string, model: DataModel) {
 }
 
 /** Returns the text of the bracketed block starting at text[start] (which must be { or [), skipping strings and comments. */
-export function matchBlock(text: string, start: number): string | null {
+export function matchBlock(text: string, start: number, limit = 100_000): string | null {
   const open = text[start], close = open === "{" ? "}" : open === "[" ? "]" : open === "(" ? ")" : "";
   if (!close) return null;
   let depth = 0;
-  for (let i = start; i < text.length && i < start + 100_000; i++) {
+  for (let i = start; i < text.length && i < start + limit; i++) {
     const c = text[i];
     if (c === '"' || c === "'" || c === "`") {
       for (i++; i < text.length && text[i] !== c; i++) if (text[i] === "\\") i++;
@@ -456,13 +484,26 @@ function gorm(file: string, text: string, model: DataModel, files: Record<string
 function efcore(file: string, text: string, model: DataModel, files: Record<string, string>) {
   const sets = [...text.matchAll(/DbSet<\s*(\w+)\s*>\s+(\w+)/g)];
   const names = new Set(sets.map((s) => s[1]));
-  const classText = (cls: string) => {
-    for (const [p, t] of Object.entries(files)) {
+  // look beside the DbContext first: another project folder may have a class of the same name
+  const dir = file.slice(0, file.lastIndexOf("/") + 1);
+  const near = Object.entries(files).sort(([a], [b]) => Number(b.startsWith(dir)) - Number(a.startsWith(dir)));
+  const own = (cls: string) => {
+    for (const [p, t] of near) {
       if (!p.endsWith(".cs")) continue;
       const at = t.search(new RegExp(`\\bclass\\s+${cls}\\b`));
-      if (at >= 0) return { path: p, body: matchBlock(t, t.indexOf("{", at)) ?? "" };
+      if (at < 0) continue;
+      const brace = t.indexOf("{", at);
+      return { path: p, body: matchBlock(t, brace) ?? "", base: t.slice(at, brace).match(/:\s*(\w+)/)?.[1] };
     }
     return null;
+  };
+  // class Book : LibraryItem has LibraryItem's properties too
+  const classText = (cls: string) => {
+    const found = own(cls);
+    if (!found) return null;
+    let { body, base } = found;
+    for (let i = 0; base && i < 5; i++) { const b = own(base); if (!b) break; body = b.body + body; base = b.base; }
+    return { path: found.path, body };
   };
   for (const [, cls, setName] of sets) {
     const found = classText(cls);
@@ -508,6 +549,7 @@ export function extractDataModel(files: Record<string, string>): DataModel {
     else if (/\.ts$/.test(file) && /@Entity\s*\(/.test(text) && /typeorm/.test(text)) typeorm(file, text, model);
     else if (/\.(t|j)s$|\.mjs$/.test(file) && /\b(pg|mysql|sqlite)Table\s*\(/.test(text)) drizzle(file, text, model);
     else if (/\.(t|j)s$|\.cjs$|\.mjs$/.test(file) && /\.define\(\s*['"`]\w+['"`]\s*,\s*\{|extends\s+(Sequelize\.)?Model\b|queryInterface\.createTable\(|\.(hasMany|belongsTo|belongsToMany|hasOne)\(/.test(text) && /sequelize/i.test(text)) sequelize(file, text, model);
+    else if (/(^|\/)schema\.(t|j)s$/.test(file) && /^\s+\w+:\s*\{\s*type:\s*["']\w+["']/m.test(text)) objectTables(file, text, model);
     else if (file.endsWith(".ex") && /^\s*schema\s+"\w+"\s+do/m.test(text)) ecto(file, text, model);
     else if (file.endsWith(".rb") && /\bcreate_table\b/.test(text)) rails(file, text, model);
     else if (file.endsWith(".php") && /Schema::create\(/.test(text)) laravel(file, text, model);

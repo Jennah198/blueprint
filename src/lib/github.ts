@@ -111,7 +111,7 @@ const BINARY = /\.(png|jpe?g|gif|webp|ico|svg|bmp|tiff?|pdf|zip|gz|tgz|rar|7z|ja
 const LOCKFILE = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|poetry\.lock|Pipfile\.lock|Cargo\.lock|composer\.lock|Gemfile\.lock|go\.sum|bun\.lockb?)$/;
 
 /** Schema files of big apps run long (cal.com's schema.prisma is over 100 KB) and are the one file the data model comes from. */
-const BIG_SCHEMA = /(^|\/)schema\.prisma$|(^|\/)db\/(schema\.rb|structure\.sql)$/;
+const BIG_SCHEMA = /(^|\/)schema\.(prisma|ts|js)$|(^|\/)db\/(schema\.rb|structure\.sql)$/;
 export const MAX_FILE_BYTES = 100_000;
 export const MAX_SCHEMA_BYTES = 400_000;
 
@@ -135,8 +135,12 @@ export function fileScore(path: string): number {
   // Django and Entity Framework: the models are the schema; migrations are the history of how it got there
   if (name === "models.py") s += 45;
   if (/(^|\/)migrations\/(.+\/)?(\d{4}_\w+\.py|\d{14}_[\w.]+\.cs|\w+modelsnapshot\.cs)$/.test(p)) s -= 60;
+  // a file named for the whole job says more than one of many in a folder named for it
+  if (/^routes?\.(t|j)s$/.test(name)) s += 30;
+  if (/(^|\/)(db|data|database|schema)\/(.*\/)?schema\.(t|j)s$/.test(p)) s += 30;
+  if (/\.down\.sql$|(^|\/)down\.sql$/.test(p)) s -= 150; // undoes the migration beside it
   if (/(^|\/)(drizzle|typeorm|sequelize|mongoose|knexfile)/.test(p)) s += 55;
-  if (/(^|\/)(routes?|router|controllers?|api|handlers?|views|endpoints|urls)(\.\w+$|\/)/.test(p)) s += 55;
+  if (/(^|\/)(routes?|router|controllers?|api\d*|handlers?|views|endpoints|urls)(\.\w+$|\/)/.test(p)) s += 55;
   if (/(^|\/)(app|main|server|index|manage|wsgi|asgi|cli|__main__|bot)\.(py|ts|js|go|rs|mjs|cjs|jsx|tsx)$/.test(p)) s += 50;
   // frontend route files: app.routes.ts, profile.routes.ts, app-routing.module.ts, router/index.js
   if (/[.-]routes?\.(t|j)sx?$|-routing\.module\.ts$|^(routing|routes?\.config)\.(t|j)sx?$/.test(name) || /(^|\/)router\/index\.(t|j)s$/.test(p)) s += 55;
@@ -166,6 +170,8 @@ export function fileScore(path: string): number {
 const MAX_FILES = 150;
 const MAX_BYTES = 1_500_000;
 const MAX_ANCHORS = 40;
+const MAX_TABLE_FILES = 90;
+const MAX_NESTED_MIGRATIONS = 20;
 
 /**
  * Files that say how a project is built, wherever the scores of its ordinary files go: manifests, schemas,
@@ -187,6 +193,13 @@ function isAnchor(path: string): boolean {
   if (/^tsconfig\.json$/.test(name)) return depth <= 2;
   return false;
 }
+
+/**
+ * Route maps: the files that say which URLs an app serves and where each group of them is mounted. A big app
+ * keeps them deep down, behind hundreds of model files that score as well, so a few are always read.
+ */
+const ROUTE_MAP = /(^|\/)(routes?|router)\.(t|j)s$|(^|\/)(web|http)\/(.*\/)?(app|backend)\.(t|j)s$|(^|\/)(api|routes?|router|web)\.go$|(^|\/)(db|data|database|schema)\/(.*\/)?schema\.(t|j)s$/i;
+const MAX_ROUTE_MAPS = 24;
 
 /** The part of the repo a file belongs to: the package in a monorepo (packages/x), else the top folder. */
 export function areaOf(path: string): string {
@@ -228,10 +241,22 @@ export function chooseFiles(tree: TreeEntry[]): string[] {
     if (take(e)) anchorsPerGroup.set(g, (anchorsPerGroup.get(g) ?? 0) + 1);
   }
 
+  const maps = readable.filter((e) => !taken.has(e.path) && ROUTE_MAP.test(e.path) && !ASIDE.test(e.path))
+    .sort((a, b) => fileScore(b.path) - fileScore(a.path) || a.path.localeCompare(b.path)).slice(0, MAX_ROUTE_MAPS);
+  for (const e of maps) take(e);
+  // a map's own folder, app.js beside routes.js, usually says how it's mounted; and in Go, api4/api.go sits among
+  // the files that add its routes, where a longer file declares more of them
+  const mapDirs = new Set(maps.map((e) => e.path.slice(0, e.path.lastIndexOf("/") + 1)));
+  for (const e of readable) if (/(^|\/)(app|index)\.(t|j)s$/.test(e.path) && mapDirs.has(e.path.slice(0, e.path.lastIndexOf("/") + 1)) && /(^|\/)(web|http|api|server|routes?)\//.test(e.path)) take(e);
+  const score = (e: TreeEntry) => fileScore(e.path) + (/(^|\/)api\d*\/[^/]+\.go$/.test(e.path) && !/_test\.go$/.test(e.path) && mapDirs.has(e.path.slice(0, e.path.lastIndexOf("/") + 1)) ? 60 + Math.min(9, e.size / 10_000) : 0);
+
   // the classes next to an Entity Framework DbContext are its tables: read them before other folders called Entities
   const efDirs = picked.filter((p) => /dbcontext\.cs$/i.test(p)).map((p) => p.slice(0, p.lastIndexOf("/") + 1));
-  const score = (p: string) => fileScore(p) + (/(^|\/)(entities|models|domain)\/.*\.cs$/i.test(p) && efDirs.some((d) => p.startsWith(d)) ? 25 : 0);
-  const ranked = readable.filter((e) => !taken.has(e.path)).sort((a, b) => score(b.path) - score(a.path) || a.path.localeCompare(b.path));
+  // (small files, one per table, so they come on top of the usual number instead of crowding out the rest)
+  const tables = readable.filter((e) => !taken.has(e.path) && e.size <= 20_000 && /(^|\/)(entities|models|domain)\/.*\.cs$/i.test(e.path) && efDirs.some((d) => e.path.startsWith(d)))
+    .sort((a, b) => depth(a.path) - depth(b.path) || a.path.localeCompare(b.path)).slice(0, MAX_TABLE_FILES);
+  for (const e of tables) if (bytes + e.size <= MAX_BYTES) { taken.add(e.path); bytes += e.size; }
+  const ranked = readable.filter((e) => !taken.has(e.path)).sort((a, b) => score(b) - score(a) || a.path.localeCompare(b.path));
   // each part of the repo gets at most 30% of the places, and each top folder (all of packages/, all of
   // extensions/) at most 45%, so neither one big package nor a hundred small plugins crowd out the rest
   const quota = Math.max(12, Math.ceil(MAX_FILES * 0.3));
@@ -247,19 +272,25 @@ export function chooseFiles(tree: TreeEntry[]): string[] {
     const g = p.includes("/") ? p.split("/")[0] : "(root)";
     perGroup.set(g, (perGroup.get(g) ?? 0) + 1);
   };
+  // migrations that share a part of the repo with other code (server/channels/db/migrations) leave room for it
+  let nestedMigrations = 0;
+  const isNestedMigration = (p: string) => /\/migrations?\//.test(p.slice(subOf(p).length)) && !/migrations?$/.test(subOf(p));
   picked.forEach(count);
   for (const e of ranked) {
     if (picked.length >= MAX_FILES) break;
     if (fileScore(e.path) < 0 && picked.length >= 40) break;
     const g = e.path.includes("/") ? e.path.split("/")[0] : "(root)";
     if ((perArea.get(areaOf(e.path)) ?? 0) >= quota || (perGroup.get(g) ?? 0) >= groupQuota || (!areaOf(e.path).includes("/") && (perSub.get(subOf(e.path)) ?? 0) >= subQuota)) continue;
-    if (take(e)) count(e.path);
+    const nested = isNestedMigration(e.path);
+    if (nested && nestedMigrations >= MAX_NESTED_MIGRATIONS) continue;
+    if (take(e)) { count(e.path); if (nested) nestedMigrations++; }
   }
   for (const e of ranked) {
     if (picked.length >= MAX_FILES) break;
     if (fileScore(e.path) < 0) break;
     take(e);
   }
+  for (const e of tables) if (taken.has(e.path)) picked.push(e.path);
   return picked;
 }
 

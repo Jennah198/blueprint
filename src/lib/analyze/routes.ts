@@ -1,6 +1,6 @@
 /** Finds the URLs an app serves, from file names (Next.js) and from route declarations in code. */
 import { MAX_ROUTES } from "./limits";
-import { aspnetRoutes, deviseModules, fileRouterPage, goEnclosing, goMounts, laravelRoutes, phoenixRoutes, nestGlobalPrefix, nestRoutes, railsRoutes, spaRoutes, springContextPath, springRoutes } from "./routes-more";
+import { aspnetRoutes, deviseModules, fileRouterPage, goMounts, goRoutes, goSubrouters, laravelRoutes, phoenixRoutes, nestGlobalPrefix, nestRoutes, railsRoutes, spaRoutes, springContextPath, springRoutes } from "./routes-more";
 
 /** `path` is the full URL path where it could be worked out; `declared` is the path as written next to the handler. */
 export type Route = { method: string; path: string; file: string; kind: "page" | "api"; declared?: string };
@@ -23,6 +23,7 @@ export function findRoutes(tree: string[], files: Record<string, string>): Route
   const devise = deviseModules(files);
   const nestPrefix = nestGlobalPrefix(files);
   const goFns = goMounts(files);
+  const goSubs = goSubrouters(files);
   const out: Route[] = [];
   const seen = new Set<string>();
   const add = (r: Route) => {
@@ -53,8 +54,9 @@ export function findRoutes(tree: string[], files: Record<string, string>): Route
       continue;
     }
     // Next.js Pages Router: pages/about.tsx -> /about, pages/blog/[id].tsx -> /blog/:id, pages/api/x.ts -> /api/x
+    // (pages/index/ holding several versions of one page is a template's parts, as in create-t3-app, not URLs)
     m = usesNext || !Object.keys(files).some((p) => /(^|\/)package\.json$/.test(p)) ? file.match(/(^|\/)pages\/(.+)\.(t|j)sx?$/) : null;
-    if (m && files[file] !== undefined && !/(^|\/)_(app|document|error)(\/|$)/.test(m[2])
+    if (m && files[file] !== undefined && !/(^|\/)_(app|document|error)(\/|$)/.test(m[2]) && !/^index\/(?!index$)/.test(m[2])
       && /export\s+default|export\s+(async\s+)?function\s+handler/.test(files[file])) {
       const rel = m[2].replace(/(^|\/)index$/, "");
       const path = "/" + rel.split("/").filter(Boolean)
@@ -97,8 +99,9 @@ export function findRoutes(tree: string[], files: Record<string, string>): Route
       }
       // Django urls.py:  path("x/", view), re_path(r"^y$", view)
       if (/urls\.py$/.test(file)) {
-        for (const x of text.matchAll(/\b(?:re_)?path\(\s*r?["']([^"']*)["']\s*,\s*([\w.]+(?:\.as_view\(\))?|include\([^)]*\))/g)) {
-          add({ method: x[2].startsWith("include") ? "INCLUDE" : "ANY", path: "/" + x[1].replace(/^\^|\$$/g, ""), file, kind: "api" });
+        for (const x of text.matchAll(/\b((?:re_)?path|url)\(\s*\(?\s*((?:r?(?:"[^"\n]*"|'[^'\n]*')\s*)+)\)?\s*,\s*([\w.]+(?:\.as_view\(\))?|include\([^)]*\))/g)) {
+          const pattern = [...x[2].matchAll(/"([^"\n]*)"|'([^'\n]*)'/g)].map((p) => p[1] ?? p[2]).join("");
+          add({ method: x[3].startsWith("include") ? "INCLUDE" : "ANY", path: "/" + (x[1] === "path" ? pattern : readableRegex(pattern)), file, kind: "api" });
         }
       }
       // python-telegram-bot / aiogram command handlers count as "routes" of a bot
@@ -114,20 +117,7 @@ export function findRoutes(tree: string[], files: Record<string, string>): Route
     } else if (/(^|\/)routes\/(api|web)\.php$/.test(file)) {
       for (const r of laravelRoutes(file, text)) add(r);
     } else if (file.endsWith(".go") && !/_test\.go$/.test(file)) {
-      // route groups (Gin, Echo, Fiber): v1 := r.Group("/api/v1"); v1.GET("/tags", ...)
-      const groups = new Map<string, string>();
-      for (const g of text.matchAll(/(\w+)\s*:?=\s*(\w+)\.Group\(\s*"([^"]*)"/g)) groups.set(g[1], joinPath(groups.get(g[2]) ?? "", g[3]));
-      for (const x of text.matchAll(/(\w+)\.(GET|POST|PUT|PATCH|DELETE|Get|Post|Put|Patch|Delete|HandleFunc|Handle)\(\s*"(\/?[^"]*)"/g)) {
-        const method = /^Handle/.test(x[2]) ? "ANY" : x[2].toUpperCase();
-        // a group passed in from elsewhere: func Register(router *gin.RouterGroup) { router.GET("/feed", ...) }
-        const enc = groups.has(x[1]) ? null : goEnclosing(text, x.index!);
-        const mounted = enc && enc.param === x[1] ? goFns.get(enc.fn) : undefined;
-        if (!x[3].startsWith("/") && !mounted && !groups.has(x[1])) continue; // "" only makes sense under a group
-        // "/feed/" and "/feed" (Gin often declares both) are one route here
-        const noSlash = (r: Route) => ({ ...r, path: r.path.length > 1 ? r.path.replace(/\/+$/, "") : r.path });
-        if (mounted?.length) for (const prefix of mounted) add(noSlash(withPrefix({ method, path: x[3], file, kind: "api" }, prefix)));
-        else add(noSlash(withPrefix({ method, path: x[3] || "/", file, kind: "api" }, groups.get(x[1]))));
-      }
+      for (const r of goRoutes(file, text, goFns, goSubs)) add(r);
     }
   }
   return out.filter((r) => HTTP.includes(r.method.toLowerCase()) ? r.method !== "USE" : true);
@@ -141,6 +131,14 @@ export function findRoutes(tree: string[], files: Record<string, string>): Route
 export function joinPath(a: string, b: string): string {
   if (!a) return b || "/";
   return (a.replace(/\/+$/, "") + (b === "" ? "" : b.startsWith("/") ? b : "/" + b)).replace(/\/{2,}/g, "/") || "/";
+}
+
+/** ^plugins/(?P<id>[a-z]+)/(?:(?P<format>\\w+)/)?$ -> plugins/<id>/[<format>/] */
+export function readableRegex(p: string): string {
+  let s = p.replace(/^\^|\$$/g, "");
+  s = s.replace(/\(\?P<(\w+)>(?:\[(?:\\.|[^\]\\])*\]|\\.|[^()\\[]|\((?:\\.|[^()\\])*\))*\)/g, "<$1>");
+  s = s.replace(/\(\?:([^()]*)\)\?/g, "[$1]").replace(/\(\?:([^()|]*)\)/g, "$1");
+  return s.replace(/\/\?$/, "/").replace(/\\([./_-])/g, "$1");
 }
 
 function withPrefix(r: Route, prefix: string | null | undefined): Route {
@@ -241,10 +239,18 @@ export function jsMounts(files: Record<string, string>): Map<string, string> {
     const base = parts.join("/");
     return paths.find((p) => [base, ...[".js", ".ts", ".mjs", ".cjs", "/index.js", "/index.ts"].map((e) => base + e)].includes(p));
   };
+  // app.use(BASE_API_PATH, ...): the constant's value if a file we read sets it, else its name, so the path isn't
+  // passed off as complete
+  const constantPath = (name: string) => {
+    const re = new RegExp(`\\b${name}\\s*[=:]\\s*["'\`](/[^"'\`]*)["'\`]`);
+    for (const p of paths) { const v = /\.(m?[jt]s|cjs)$/.test(p) && files[p].match(re)?.[1]; if (v) return v; }
+    return `/{${name}}`;
+  };
   for (const [file, text] of Object.entries(files)) {
     if (!/\.(m?[jt]s|cjs)$/.test(file)) continue;
-    for (const m of text.matchAll(/(?:\b\w+|\))\s*\.(?:use|route|register)\(\s*["'`](\/[^"'`]*)["'`]\s*,\s*(?:require\(\s*["']([^"']+)["']\s*\)|(\w+))/g)) {
-      const [, prefix, required, ident] = m;
+    for (const m of text.matchAll(/(?:\b\w+|\))\s*\.(?:use|lazyUse|route|register)\(\s*(?:["'`](\/[^"'`]*)["'`]|([A-Z][A-Z0-9_]{2,}))\s*,\s*(?:require\(\s*["']([^"']+)["']\s*\)|(\w+))/g)) {
+      const [, literal, constant, required, ident] = m;
+      const prefix = literal ?? constantPath(constant);
       let spec = required;
       if (!spec && ident) {
         spec = (text.match(new RegExp(`import\\s+${ident}\\s+from\\s+["']([^"']+)["']`))?.[1]
@@ -261,6 +267,21 @@ export function jsMounts(files: Record<string, string>): Map<string, string> {
           if (t2 && !direct.has(t2)) direct.set(t2, { prefix, from: file });
         }
       }
+    }
+  }
+  // mounted without a path of its own, app.use(routes()) or module.exports = require("./app"): same prefix as the
+  // file that mounts it. Only where nothing above gave the file a path.
+  for (const [file, text] of Object.entries(files)) {
+    if (!/\.(m?[jt]s|cjs)$/.test(file)) continue;
+    const specs = [...text.matchAll(/module\.exports\s*=\s*require\(\s*["']([^"']+)["']\s*\)/g)].map((m) => m[1]);
+    for (const m of text.matchAll(/\.use\(\s*(\w+)(?:\(\s*\))?\s*\)/g)) {
+      const spec = text.match(new RegExp(`import\\s+${m[1]}\\s+from\\s+["']([^"']+)["']`))?.[1]
+        ?? text.match(new RegExp(`(?:const|let|var)\\s+${m[1]}\\s*=\\s*require\\(\\s*["']([^"']+)["']`))?.[1];
+      if (spec) specs.push(spec);
+    }
+    for (const spec of specs) {
+      const target = resolve(file, spec);
+      if (target && target !== file && !direct.has(target)) direct.set(target, { prefix: "", from: file });
     }
   }
   const out = new Map<string, string>();

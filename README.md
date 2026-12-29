@@ -109,7 +109,7 @@ Blueprint takes untrusted input from two directions: visitors and repository con
   Signing out revokes the token at GitHub.
 * Private results never touch the shared cache: they're kept in server memory for 10 minutes under the visitor's user
   id. AI is off for a private repo until the visitor opts in, and private AI answers aren't cached.
-* Caps: 150 files, 1.5 MB total, 100 KB per file (400 KB for a schema.prisma or db/schema.rb). Code is never executed.
+* Caps: 150 files (plus up to 90 small Entity Framework table classes), 1.5 MB total, 100 KB per file (400 KB for a schema.prisma or db/schema.rb). Code is never executed.
 
 **The API**
 * Same-origin only (`Origin` / `Sec-Fetch-Site` checks), request bodies capped, `Cache-Control: no-store`.
