@@ -166,6 +166,11 @@ export function fileScore(path: string): number {
   if (/(^|\/)\.env(\.[\w.-]+)?$|(^|\/)env\.example$/.test(p)) s += 45; // committed .env files are read so the scanner can judge them
   if (/(^|\/)(services?|lib|utils?|core|store|stores|hooks|context)(\/|\.)/.test(p)) s += 20;
   if (/(^|\/)(components?|screens?|widgets?)\//.test(p)) s += 15;
+  // C, C++ and Rust name files after what they do (aead.cpp, kdf.rs), so the names above rarely match them
+  if (/\.(c|h|cc|cpp|cxx|hh|hpp|hxx|rs)$/.test(name)) s += 25;
+  if (/^api\.(h|hh|hpp|hxx)$/.test(name)) s -= 55; // a C header listing functions, not a web API
+  // someone else's library copied into the repo
+  if (/(^|\/)(third[_-]?party|external|extern|deps)\//.test(p)) s -= 50;
   if (/(^|\/)(tests?|__tests__|spec)\/|\.(test|spec)\./.test(p)) s -= 35;
   // examples, demos and docs show how to use a project, not how it's built
   if (/(^|\/)(examples?|samples?|demos?|e2e|fixtures?|docs?|dev-docs|documentation|playground|benchmarks?)\//.test(p)) s -= 35;
@@ -183,6 +188,7 @@ const MAX_BYTES = 1_500_000;
 const MAX_ANCHORS = 40;
 const MAX_TABLE_FILES = 90;
 const MAX_NESTED_MIGRATIONS = 20;
+const MAX_SAME_NAME = 3;
 
 /**
  * Files that say how a project is built, wherever the scores of its ordinary files go: manifests, schemas,
@@ -287,14 +293,18 @@ export function chooseFiles(tree: TreeEntry[]): string[] {
   let nestedMigrations = 0;
   const isNestedMigration = (p: string) => /\/migrations?\//.test(p.slice(subOf(p).length)) && !/migrations?$/.test(subOf(p));
   picked.forEach(count);
+  // a C library can hold a hundred variants of one algorithm, each with its own params.h: a few show the pattern
+  const copies = new Map<string, number>();
   for (const e of ranked) {
     if (picked.length >= MAX_FILES) break;
     if (fileScore(e.path) < 0 && picked.length >= 40) break;
     const g = e.path.includes("/") ? e.path.split("/")[0] : "(root)";
     if ((perArea.get(areaOf(e.path)) ?? 0) >= quota || (perGroup.get(g) ?? 0) >= groupQuota || (!areaOf(e.path).includes("/") && (perSub.get(subOf(e.path)) ?? 0) >= subQuota)) continue;
+    const cName = /\.(c|h|cc|cpp|cxx|hh|hpp|hxx)$/i.test(e.path) ? e.path.slice(e.path.lastIndexOf("/") + 1) : "";
+    if (cName && (copies.get(cName) ?? 0) >= MAX_SAME_NAME) continue;
     const nested = isNestedMigration(e.path);
     if (nested && nestedMigrations >= MAX_NESTED_MIGRATIONS) continue;
-    if (take(e)) { count(e.path); if (nested) nestedMigrations++; }
+    if (take(e)) { count(e.path); if (nested) nestedMigrations++; if (cName) copies.set(cName, (copies.get(cName) ?? 0) + 1); }
   }
   for (const e of ranked) {
     if (picked.length >= MAX_FILES) break;

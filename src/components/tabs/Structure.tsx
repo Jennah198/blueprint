@@ -166,8 +166,11 @@ const LANG_COLORS = ["var(--color-cyan)", "var(--color-violet)", "var(--color-mi
 
 export function ArchitectureTab({ facts }: { facts: Facts }) {
   const code = useMemo(() => flowchart(facts.architecture.nodes, facts.architecture.edges), [facts.architecture]);
+  // a library with no framework, database or service has only "User -> program" to draw: its folders say more
+  const mapFirst = facts.architecture.nodes.length <= 2 && !!facts.modules?.edges.length;
   return (
     <div className="space-y-6">
+      {mapFirst && <ModuleMapPanel facts={facts} />}
       <div className="space-y-3">
         <div className="flex items-center justify-between"><h2 className="text-lg font-medium">How the parts connect</h2><SourceTag kind="code" /></div>
         {facts.architecture.nodes.length > 1
@@ -176,7 +179,7 @@ export function ArchitectureTab({ facts }: { facts: Facts }) {
         <p className="text-xs text-faint">Drawn from the detected stack: frameworks, databases, external services and Docker Compose services.</p>
       </div>
 
-      <ModuleMapPanel facts={facts} />
+      {!mapFirst && <ModuleMapPanel facts={facts} />}
 
       {facts.dirs.length > 0 && (
         <Panel title="What each folder is for" right={<SourceTag kind="code" />}>
@@ -316,8 +319,8 @@ function ModuleMapPanel({ facts }: { facts: Facts }) {
       <Mermaid code={code} title="Module map: which folders import which (from the code)" />
       <p className="mt-3 text-sm leading-6 text-muted">
         An arrow means the first folder imports code from the second; the number is how many imports. In a well-layered
-        project the arrows mostly run one way: pages and routes use the business logic, which uses the data layer, never the
-        other way round.
+        project the arrows mostly run one way: in a web app, pages and routes use the business logic, which uses the data layer;
+        in a library, the features use the shared code, never the other way round.
       </p>
       {twoWay.length > 0 && (
         <p className="mt-2 text-sm leading-6 text-muted">
@@ -331,7 +334,7 @@ function ModuleMapPanel({ facts }: { facts: Facts }) {
       )}
       <p className="mt-2 text-xs text-faint">
         Drawn from {mm.imports} imports in the {facts.totals.readFiles} files that were read{facts.totals.truncated ? " (the repo has more, so the real counts are higher)" : ""}; file counts are for the whole repo. Imports are
-        followed in JavaScript, TypeScript, Python, Go, Java, Kotlin, PHP and C#, and between the packages of a monorepo. Ruby on Rails
+        followed in JavaScript, TypeScript, Python, Go, Java, Kotlin, PHP, C#, C, C++ and Rust, and between the packages of a monorepo. Ruby on Rails
         loads classes by name instead of importing them, so there a file counts as using another when it names a class only that file
         defines. Packages from outside the repo aren&apos;t shown.
       </p>

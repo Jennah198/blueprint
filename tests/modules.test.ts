@@ -117,4 +117,52 @@ describe("module map", () => {
     });
     expect(edges(m)).toEqual(["src/cli->src/core:1"]);
   });
+
+  test("C++: headers beside the file, under include/ and copied in; system headers and ties left out", () => {
+    const m = map({
+      "src/crypto/aead.cpp": '#include "aegis/aead.hpp"\n#include <aegis/common.hpp>\n#include <string.h>\n#include <openssl/evp.h>\n#include "backend.hpp"',
+      "src/crypto/backend.hpp": "#pragma once\n#  include \"../../third_party/mldsa/mldsa.h\"",
+      "src/session/session.cpp": '#include "aegis/aead.hpp"\n#include "params.h"',
+      "src/policy/suite.cpp": '#include "crypto/backend.hpp"',
+      "include/aegis/aead.hpp": '#include "aegis/common.hpp"',
+      "include/aegis/common.hpp": "",
+    }, ["third_party/mldsa/mldsa.h", "src/compat/string.h", "src/compat/evp.h", "src/a/params.h", "src/b/params.h"]);
+    expect(edges(m)).toEqual(["src/crypto->include:2", "src/crypto->third_party:1", "src/policy->src/crypto:1", "src/session->include:1"]);
+    expect(m.nodes.find((n) => n.id === "include")!.role).toBe("Public headers");
+  });
+
+  test("C: <oqs/rand.h> is the project's own rand.h when it has an oqs.h", () => {
+    const m = map({
+      "src/kem/kem.c": "#include <oqs/rand.h>\n#include <other/rand.h>",
+      "src/sig/sig.c": "#include <oqs/oqs.h>",
+      "src/oqs.h": "",
+      "src/common/rand.h": "",
+    }, ["src/kem/x/y/rand.h"]);
+    expect(edges(m)).toEqual(["src/kem->src/common:1", "src/sig->src:1"]);
+  });
+
+  test("Rust: crate, super and nested use; parser.rs is the top of parser/; inline tests left out", () => {
+    const m = map({
+      "Cargo.toml": '[package]\nname = "demo"',
+      "src/main.rs": "mod parser;\nuse crate::{parser::{self, lexer::Token as T}, store::Db};\nuse std::fmt;",
+      "src/parser.rs": "use crate::store::Db;",
+      "src/parser/lexer.rs": "use super::super::store::Db;\n// use crate::net::X;",
+      "src/store/mod.rs": "use self::disk::Disk;\n#[cfg(test)]\nmod tests {\n  use crate::parser::lexer;\n}",
+      "src/store/disk.rs": "",
+      "src/net/mod.rs": "pub(crate) use crate::store::Db;",
+    });
+    expect(edges(m)).toEqual(["src->src/parser:2", "src->src/store:1", "src/net->src/store:1", "src/parser->src/store:2"]);
+  });
+
+  test("Rust workspace: one module per crate, also when a crate's Cargo.toml wasn't read", () => {
+    const m = map({
+      "Cargo.toml": "[workspace]",
+      "crates/core/Cargo.toml": '[package]\ncategories = ["a", "b"]\nname = "app-core"',
+      "crates/core/src/lib.rs": "pub mod kem;",
+      "crates/core/src/kem.rs": "",
+      "crates/cli/src/main.rs": "use app_core::kem::Kem;\nuse my_net::Client;\nuse serde::Serialize;",
+      "crates/my-net/src/lib.rs": "use app_core::Error;",
+    }, ["crates/cli/Cargo.toml", "crates/my-net/Cargo.toml"]);
+    expect(edges(m)).toEqual(["crates/cli->crates/core:1", "crates/cli->crates/my-net:1", "crates/my-net->crates/core:1"]);
+  });
 });

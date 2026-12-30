@@ -119,6 +119,11 @@ const UI_FILE = /\.(tsx|jsx|vue|svelte|astro|dart|css|scss|html)$|(^|\/)(fronten
 const SERVER_FILE = /\.(py|go|rb|php|java|kt|rs|cs|ex)$|(^|\/)(backend|server|api)\/|route\.(t|j)s$|\.server\.(t|j)s$/i;
 const NOISE = /(^|\/)(tests?|__tests__|spec|e2e|fixtures?|__mocks__)\/|\.(test|spec)\.|\.gen\.|\.generated\.|(^|\/)(generated|gen)\//i;
 
+/** C, C++ and Rust projects rarely use the web's folder names, so there the source files themselves are the material. */
+const NATIVE_FILE = /\.(c|h|cc|cpp|cxx|hh|hpp|hxx|rs)$/i;
+const NATIVE_SECTIONS: (SectionId | "ask")[] = ["overview", "architecture", "backend", "decisions", "interview"];
+const VENDORED = /(^|\/)(third[_-]?party|external|extern|deps|vendor)\//i;
+
 /**
  * The files worth showing for one section, best first. Folder names alone mislead (a React app's
  * routes/ folder isn't the backend), so files are also judged by what kind of code they are, and the
@@ -132,6 +137,7 @@ export function sectionFiles(section: SectionId, f: Facts, files: Record<string,
   const modelFiles = new Set(f.dataModel.entities.map((e) => e.source));
   const score = (p: string) => {
     let s = patterns.reduce((acc, re, i) => acc + (re.test(p) ? (patterns.length - i) * 10 : 0), 0);
+    if (NATIVE_FILE.test(p) && !VENDORED.test(p) && NATIVE_SECTIONS.includes(section)) s += 12;
     if (s <= 0) return 0;
     s += (findingFiles.includes(p) ? 25 : 0) + (f.keyFiles.some((k) => k.path === p) ? 5 : 0) - p.split("/").length;
     if (section === "backend") s += (routeFiles.has(p) ? 30 : 0) + (UI_FILE.test(p) && !SERVER_FILE.test(p) ? -40 : 0);

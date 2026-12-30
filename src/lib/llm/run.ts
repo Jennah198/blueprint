@@ -10,7 +10,7 @@ import { SECTION_TASKS, SECTIONS, SHAPES, type SectionData, type SectionId } fro
 import { fixPathsInText, verifySection, type Checks } from "./verify";
 
 /** Bump when prompts or verification change, so old cached explanations aren't served as new ones. */
-export const PROMPT_VERSION = "p5";
+export const PROMPT_VERSION = "p6";
 
 /** Removes file references the model made up: only paths that exist in the repository survive. */
 export function keepRealFiles<T>(value: T, tree: Set<string>): T {

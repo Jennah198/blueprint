@@ -45,6 +45,8 @@ const DIR_ROLES: [RegExp, string][] = [
   [/^(scripts?|bin|tools)$/, "Developer scripts"], [/^\.github$/, "GitHub config & CI workflows"], [/^(config|configs|settings)$/, "Configuration"],
   [/^(notebooks?)$/, "Jupyter notebooks (experiments)"], [/^(data|datasets?)$/, "Data files"], [/^(android|ios|macos|windows|linux|web)$/, "Platform-specific app shell"],
   [/^(docker|deploy|infra|k8s|terraform|helm)$/, "Deployment & infrastructure"], [/^(server|backend)$/, "Backend server"], [/^(client|frontend|web)$/, "Frontend app"],
+  [/^(include|inc)$/, "Public headers"], [/^(third[_-]?party|external|extern|vendor|deps)$/, "Other projects' code, copied in"], [/^fuzz$/, "Fuzz tests (random input)"],
+  [/^(bench|benches|benchmarks?)$/, "Speed measurements"], [/^cmake$/, "Build configuration"],
   [/^(bot|bots)$/, "Chat bot"], [/^(templates?|views)$/, "Server-rendered templates"], [/^(locales?|i18n|lang)$/, "Translations"],
 ];
 
