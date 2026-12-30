@@ -52,11 +52,11 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
               <Link href="/" className="flex items-center gap-2 text-[15px] font-medium">
                 <Logo /> Blueprint
               </Link>
-              <nav className="flex gap-6 text-sm text-muted">
+              <nav className="flex gap-6 whitespace-nowrap text-sm text-muted">
                 {admin && <Link href="/explore" className="hidden transition-colors duration-150 hover:text-chalk sm:inline">Explore</Link>}
                 <Link href="/library" className="transition-colors duration-150 hover:text-chalk">Library</Link>
-                <Link href="/learn" className="hidden transition-colors duration-150 hover:text-chalk sm:inline">Reading a codebase</Link>
-                <Link href="/about" className="hidden transition-colors duration-150 hover:text-chalk md:inline">Privacy</Link>
+                <Link href="/learn" className="hidden transition-colors duration-150 hover:text-chalk lg:inline">Reading a codebase</Link>
+                <Link href="/about" className="hidden transition-colors duration-150 hover:text-chalk lg:inline">Privacy</Link>
               </nav>
               <div className="ml-auto flex items-center gap-1.5"><AuthButton /><ThemeButton /><SettingsButton /></div>
             </div>
@@ -69,6 +69,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
                 <a href="https://nezira.work" target="_blank" rel="noopener" className="text-muted transition-colors duration-150 hover:text-chalk">Made by nezira.work</a>
                 {admin && <Link href="/explore" className="transition-colors duration-150 hover:text-chalk sm:hidden">Explore</Link>}
                 {admin && <Link href="/stats" className="transition-colors duration-150 hover:text-chalk sm:hidden">Usage</Link>}
+                <Link href="/learn" className="transition-colors duration-150 hover:text-chalk lg:hidden">Reading a codebase</Link>
                 <Link href="/about" className="transition-colors duration-150 hover:text-chalk">How your data is handled</Link>
                 <a href="https://github.com/Jennah198/blueprint" target="_blank" rel="noopener noreferrer" className="transition-colors duration-150 hover:text-chalk">Source</a>
               </p>
