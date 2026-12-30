@@ -5,7 +5,7 @@ import { refuseIfOptedOut } from "./optout";
 import type { Session } from "./session";
 import { getJson, localGet, localSet, setJson } from "./store";
 
-const FACTS_VERSION = "f12"; // f12: C, C++ and Rust in the module map, their source read first; f11: nested Go routes, Gorilla subrouters, readable Django patterns, inherited EF columns; f10: examples and docs no longer count as the project's stack; Elixir; every models.py read
+const FACTS_VERSION = "f13"; // f13: a header in include/ belongs to the folder with its code; f12: C, C++ and Rust in the module map, their source read first; f11: nested Go routes, Gorilla subrouters, readable Django patterns, inherited EF columns; f10: examples and docs no longer count as the project's stack; Elixir; every models.py read
 
 export type Loaded = { facts: Facts; files: Record<string, string> };
 

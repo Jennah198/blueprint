@@ -127,8 +127,22 @@ describe("module map", () => {
       "include/aegis/aead.hpp": '#include "aegis/common.hpp"',
       "include/aegis/common.hpp": "",
     }, ["third_party/mldsa/mldsa.h", "src/compat/string.h", "src/compat/evp.h", "src/a/params.h", "src/b/params.h"]);
-    expect(edges(m)).toEqual(["src/crypto->include:2", "src/crypto->third_party:1", "src/policy->src/crypto:1", "src/session->include:1"]);
+    expect(edges(m)).toEqual(["src/crypto->include:2", "src/crypto->third_party:1", "src/policy->src/crypto:1", "src/session->src/crypto:1"]);
     expect(m.nodes.find((n) => n.id === "include")!.role).toBe("Public headers");
+  });
+
+  test("C++: a header in include/ counts as the folder that holds its code; shared types stay in include/", () => {
+    const m = map({
+      "include/x/session.hpp": '#include "frame.hpp"\n#include "common.hpp"',
+      "include/x/frame.hpp": "",
+      "include/x/common.hpp": "",
+      "include/x/odd.hpp": "",
+      "include/x/twice.hpp": "",
+      "src/session/session.cpp": '#include "x/session.hpp"\n#include "x/odd.hpp"\n#include "x/twice.hpp"',
+      "src/net/frame.cpp": '#include "x/frame.hpp"',
+      "src/other/odd.cpp": "// same name, but doesn't include the header",
+    }, ["src/a/twice.cpp", "src/b/twice.cpp"]);
+    expect(edges(m)).toEqual(["src/session->include:3", "src/session->src/net:1"]);
   });
 
   test("C: <oqs/rand.h> is the project's own rand.h when it has an oqs.h", () => {

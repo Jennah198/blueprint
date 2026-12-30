@@ -157,6 +157,29 @@ function headerFinder(treePaths: string[]): (from: string, spec: string, angle: 
   };
 }
 
+/**
+ * C and C++ libraries keep their headers in include/ and the code behind them elsewhere, so by folder alone
+ * every arrow would end at include/. This gives such a header's own source file: include/aegis/frame.hpp is
+ * src/net/frame.cpp. Only when one file beside that include/ has the name, and, if it was read, includes the
+ * header; a header with no code of its own (shared types) stays where it is.
+ */
+function headerOwners(files: Record<string, string>, all: string[]): Map<string, string> {
+  const stem = (p: string) => p.slice(p.lastIndexOf("/") + 1).replace(/\.\w+$/, "");
+  const sources = new Map<string, string[]>();
+  for (const p of all) if (/\.(c|cc|cpp|cxx)$/.test(p)) sources.set(stem(p), [...(sources.get(stem(p)) ?? []), p]);
+  const owners = new Map<string, string>();
+  for (const h of all) {
+    const m = h.match(/^(.*?\/)?(?:include|inc|headers)\/.*\.(h|hh|hpp|hxx)$/);
+    if (!m) continue;
+    const beside = (sources.get(stem(h)) ?? []).filter((p) => p.startsWith(m[1] ?? "") && !/(^|\/)(third[_-]?party|external|extern|deps)\//.test(p.slice((m[1] ?? "").length)));
+    if (beside.length !== 1) continue;
+    const text = files[beside[0]], name = h.slice(h.lastIndexOf("/") + 1);
+    if (text !== undefined && ![...text.matchAll(/^[ \t]*#[ \t]*include[ \t]*["<]([^">\n]+)[">]/gm)].some((x) => x[1].split("/").pop() === name)) continue;
+    owners.set(h, beside[0]);
+  }
+  return owners;
+}
+
 /** The paths a Rust file uses: `use crate::{a::X, b}` gives crate::a::X and crate::b. Inline tests are left out. */
 function rustPaths(text: string): string[] {
   const body = text.replace(/\/\/.*$/gm, "").split(/#\[cfg\(test\)\]\s*(?:pub\s+)?mod\s+\w+\s*\{/)[0];
@@ -325,6 +348,7 @@ export function moduleMap(files: Record<string, string>, treePaths: string[]): M
   const group = moduleKey(all.map(place), tree);
   const key = (f: string) => group(place(f));
   const findHeader = headerFinder(treePaths);
+  const owners = headerOwners(files, all);
   const resolveRust = rustResolver(files, treePaths);
   const counts = new Map<string, number>();
   const uiCount = new Map<string, number>();
@@ -336,7 +360,7 @@ export function moduleMap(files: Record<string, string>, treePaths: string[]): M
   let imports = 0;
   const link = (from: string, target: string | undefined) => {
     if (!target || SKIP.test(target)) return;
-    const a = key(from), b = key(target);
+    const a = key(owners.get(from) ?? from), b = key(owners.get(target) ?? target);
     imports++;
     if (a !== b) edges.set(`${a}\u0000${b}`, (edges.get(`${a}\u0000${b}`) ?? 0) + 1);
   };

@@ -336,7 +336,7 @@ function ModuleMapPanel({ facts }: { facts: Facts }) {
         Drawn from {mm.imports} imports in the {facts.totals.readFiles} files that were read{facts.totals.truncated ? " (the repo has more, so the real counts are higher)" : ""}; file counts are for the whole repo. Imports are
         followed in JavaScript, TypeScript, Python, Go, Java, Kotlin, PHP, C#, C, C++ and Rust, and between the packages of a monorepo. Ruby on Rails
         loads classes by name instead of importing them, so there a file counts as using another when it names a class only that file
-        defines. Packages from outside the repo aren&apos;t shown.
+        defines. In C and C++, a header kept in include/ counts as part of the folder that holds its code. Packages from outside the repo aren&apos;t shown.
       </p>
     </Panel>
   );
