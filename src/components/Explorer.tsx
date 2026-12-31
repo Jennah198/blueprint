@@ -85,6 +85,7 @@ export function Explorer({ owner, repo, preview = null }: { owner: string; repo:
         <p className="font-mono text-[13px] text-faint">{owner}/{repo}</p>
         <h1 className="mt-2 text-2xl font-medium">Couldn&apos;t analyse this repository</h1>
         <p className="mt-3 text-muted">{error.message}</p>
+        {error.code === "expired" && <a href={signInHref()} className={`${btnPrimary} mt-6`}>Sign in again</a>}
         {(error.code === "not_found" || error.code === "no_access") && auth.configured && (
           <div className="mt-8 rounded-xl border border-line bg-paper p-5 text-sm">
             <p className="font-medium">Is it a private repository?</p>

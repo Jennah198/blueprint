@@ -36,6 +36,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
         </p>
       )}
 
+      {auth === "signedout" && <p role="status" className="mt-6 rounded-lg border border-line bg-paper p-3 text-sm text-muted">You&apos;re signed out</p>}
+
       <section className="grid items-center gap-12 pb-20 pt-16 lg:min-h-[calc(100vh-57px)] lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:py-16">
         <div>
           <h1 className="text-[2.5rem] font-medium leading-[1.05] tracking-[-0.03em] sm:text-6xl">

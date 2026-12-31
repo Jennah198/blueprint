@@ -1,6 +1,6 @@
 import "server-only";
 import { createHmac } from "node:crypto";
-import { addToSet, addUnique, bump, countUnique, incr, peek, setSize, sharedStore, top } from "./store";
+import { addToSet, addUnique, bump, countUnique, incr, peek, removeFromSet, setSize, sharedStore, top } from "./store";
 
 /**
  * Usage tracker: how many people use Blueprint and how many repositories have been analysed.
@@ -58,6 +58,11 @@ export function recordSignIn(uid: number) {
       isNew ? incr(key(`newusers:${today}`), DAY_TTL) : Promise.resolve(),
     ]);
   });
+}
+
+/** Removes someone from the signed-in people count when they delete their account. Throws if it couldn't. */
+export function forgetUser(uid: number) {
+  return removeFromSet(key("users"), pseudonym("uid", String(uid)));
 }
 
 export function recordAi(kind: "explain" | "chat") {

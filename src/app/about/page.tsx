@@ -19,6 +19,7 @@ export default function AboutPage() {
             <li>Nothing is shared or kept: a private repo&apos;s breakdown is never put in the shared cache, never shown to other visitors, and is held in server memory for at most 10 minutes for you alone. It isn&apos;t added to your library or to Explore, and its explanations and conversations aren&apos;t saved in your browser.</li>
             <li>AI is off until you turn it on for that repo, because AI explanations send excerpts of the code to the AI provider. Private answers aren&apos;t saved.</li>
             <li>Your sign-in lives in an encrypted, HttpOnly cookie for at most 8 hours. Signing out revokes it at GitHub, not just in your browser.</li>
+            <li>You can delete your account on the <a href="/account" className="text-chalk underline decoration-line-strong underline-offset-4">account page</a>. It removes the entry that counts you, any private repo still in memory, Blueprint&apos;s permission to sign you in, and what&apos;s saved in that browser. You uninstall the app from your repositories on GitHub; the page links to it. The counter for the free daily AI allowance (your GitHub ID number and a count) expires on its own in about a day.</li>
           </ul>
         </section>
         <section>

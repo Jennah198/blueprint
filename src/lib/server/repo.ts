@@ -33,6 +33,7 @@ async function loadPrivate(owner: string, repo: string, session: Session, onFetc
   try {
     snap = await fetchSnapshot(owner, repo, session.token);
   } catch (e) {
+    if (e instanceof RepoError && e.status === 401) throw Object.assign(e, { code: "expired" });
     if (e instanceof RepoError && e.status === 404) {
       throw Object.assign(new RepoError("Not found. If it's private, the owner needs to give Blueprint access to it, and you need access on GitHub.", 404), { code: "no_access" });
     }

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import {
-  authConfigured, callbackUrl, cookieOptions, NEXT_COOKIE, OAUTH_COOKIE, readCookie, safeNext, sameSecret, seal,
+  authConfigured, callbackUrl, cookieOptions, dropCookie, NEXT_COOKIE, OAUTH_COOKIE, readCookie, safeNext, sameSecret, seal,
   SESSION_COOKIE, unseal, type Session,
 } from "@/lib/server/session";
 import { recordSignIn } from "@/lib/server/stats";
@@ -26,7 +26,7 @@ export async function GET(req: Request) {
     const next = saved && saved.exp > Date.now() ? saved.next : "/";
     if (url.searchParams.get("error")) return clear(NextResponse.redirect(new URL(`${safeNext(next)}`, url)));
     const res = NextResponse.redirect(new URL(`/api/auth/github/login?next=${encodeURIComponent(safeNext(next))}`, url));
-    res.cookies.delete(NEXT_COOKIE);
+    dropCookie(res, NEXT_COOKIE);
     return res;
   }
 
@@ -61,8 +61,8 @@ export async function GET(req: Request) {
 }
 
 function clear(res: NextResponse) {
-  res.cookies.delete(OAUTH_COOKIE);
-  res.cookies.delete(NEXT_COOKIE);
+  dropCookie(res, OAUTH_COOKIE);
+  dropCookie(res, NEXT_COOKIE);
   res.headers.set("Cache-Control", "no-store");
   return res;
 }

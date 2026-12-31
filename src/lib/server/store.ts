@@ -97,6 +97,11 @@ export function localSet(key: string, value: unknown, ttlSeconds: number) {
   local.set(key, { value, expires: Date.now() + ttlSeconds * 1000 });
 }
 
+/** Forgets every local entry whose key starts with the prefix (one person's private snapshots). */
+export function localDrop(prefix: string) {
+  for (const k of local.keys()) if (k.startsWith(prefix)) local.delete(k);
+}
+
 /** Adds an item to the front of a capped list (shared through Redis when configured). */
 export async function pushList(key: string, value: unknown, max: number): Promise<void> {
   const text = JSON.stringify(value);
@@ -139,6 +144,12 @@ export async function addToSet(key: string, member: string): Promise<boolean> {
   if (s.has(member)) return false;
   s.add(member);
   return true;
+}
+
+/** Takes a member out of a set. Unlike counting, this must not fail quietly: someone asked to be removed. */
+export async function removeFromSet(key: string, member: string): Promise<void> {
+  if (sharedStore) await redis(["SREM", key, member]);
+  sets.get(key)?.delete(member);
 }
 
 export async function setSize(key: string): Promise<number> {

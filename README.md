@@ -110,6 +110,8 @@ Blueprint takes untrusted input from two directions: visitors and repository con
   authorization is enforced by GitHub itself, and Blueprint never uses the app's private key.
 * The session is an AES-256-GCM sealed, `HttpOnly`, `Secure`, `SameSite=Lax` cookie (`__Host-` prefix), at most 8 hours.
   Signing out revokes the token at GitHub.
+* `/account` lets people sign out, also clear what's saved in the browser, or delete their account: their entry in the user
+  count is removed, the app's authorization is revoked on every device, and they get links to uninstall the app on GitHub.
 * Private results never touch the shared cache: they're kept in server memory for 10 minutes under the visitor's user
   id. AI is off for a private repo until the visitor opts in, and private AI answers aren't cached.
 * Caps: 150 files (plus up to 90 small Entity Framework table classes), 1.5 MB total, 100 KB per file (400 KB for a schema.prisma or db/schema.rb). Code is never executed.

@@ -1,4 +1,5 @@
 import "server-only";
+import type { NextResponse } from "next/server";
 import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes, timingSafeEqual } from "node:crypto";
 
 /**
@@ -76,6 +77,54 @@ export function sessionFromCookie(value: string | undefined): Session | null {
 export const cookieOptions = (maxAgeSeconds: number) => ({
   httpOnly: true, secure: prod, sameSite: "lax" as const, path: "/", maxAge: maxAgeSeconds,
 });
+
+/**
+ * Removes one of our cookies. Browsers ignore any change to a "__Host-" cookie that isn't marked Secure,
+ * deleting it included, so Next's cookies.delete(name) would leave the visitor signed in.
+ */
+export function dropCookie(res: NextResponse, name: string) {
+  res.cookies.set(name, "", cookieOptions(0));
+}
+
+/** Basic auth for GitHub's endpoints that manage the app's own tokens. */
+function manageToken(what: "token" | "grant", token: string): Promise<Response> {
+  const id = process.env.GITHUB_APP_CLIENT_ID!;
+  return fetch(`https://api.github.com/applications/${encodeURIComponent(id)}/${what}`, {
+    method: "DELETE",
+    headers: {
+      Authorization: `Basic ${Buffer.from(`${id}:${process.env.GITHUB_APP_CLIENT_SECRET}`).toString("base64")}`,
+      Accept: "application/vnd.github+json", "Content-Type": "application/json", "User-Agent": "blueprint-repo-explainer",
+    },
+    body: JSON.stringify({ access_token: token }), cache: "no-store", signal: AbortSignal.timeout(8000),
+  });
+}
+
+/** Ends this one sign-in at GitHub. Signing out here still works if GitHub is unreachable. */
+export async function revokeToken(token: string): Promise<void> {
+  await manageToken("token", token).catch(() => {});
+}
+
+/** Takes Blueprint off the visitor's list of authorized apps, ending its sign-ins on every device. True only when GitHub confirms. */
+export async function revokeGrant(token: string): Promise<boolean> {
+  return manageToken("grant", token).then((r) => r.status === 204).catch(() => false);
+}
+
+export type Installation = { account: string; url: string };
+
+/** Where the app is installed, among the accounts this visitor can reach. Null when GitHub didn't say. */
+export async function installations(token: string): Promise<Installation[] | null> {
+  try {
+    const res = await fetch("https://api.github.com/user/installations?per_page=100", {
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "User-Agent": "blueprint-repo-explainer" },
+      cache: "no-store", signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { installations?: { html_url?: string; account?: { login?: string } | null }[] };
+    return (body.installations ?? []).flatMap((i) => i.html_url?.startsWith("https://github.com/") ? [{ account: i.account?.login ?? "your account", url: i.html_url }] : []);
+  } catch {
+    return null;
+  }
+}
 
 export function randomToken(bytes = 32): string {
   return randomBytes(bytes).toString("base64url");

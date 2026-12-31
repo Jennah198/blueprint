@@ -14,6 +14,8 @@ export async function GET(req: Request) {
   gh.searchParams.set("code_challenge", pkceChallenge(verifier));
   gh.searchParams.set("code_challenge_method", "S256");
   gh.searchParams.set("allow_signup", "false");
+  // GitHub would otherwise sign the same account straight back in, which makes signing out look like it did nothing
+  gh.searchParams.set("prompt", "select_account");
   const res = NextResponse.redirect(gh);
   res.cookies.set(OAUTH_COOKIE, seal({ state, verifier, next, exp: Date.now() + 10 * 60_000 }, "oauth"), cookieOptions(600));
   res.headers.set("Cache-Control", "no-store");

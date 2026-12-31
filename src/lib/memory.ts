@@ -130,6 +130,16 @@ export function forgetEverything() {
   }
 }
 
+/** What must not outlive a sign-in in this tab: which private repos AI was turned on for. */
+export function forgetSession() {
+  for (const k of Object.keys(sessionStorage)) if (k.startsWith(`${PREFIX}ai:`)) sessionStorage.removeItem(k);
+}
+
+/** Everything of Blueprint's in this browser, the visitor's own AI key included. */
+export function wipeBrowser() {
+  for (const store of [localStorage, sessionStorage]) for (const k of Object.keys(store)) if (k.startsWith(PREFIX)) store.removeItem(k);
+}
+
 /** How much is saved for a repo, for the library list. */
 export function savedCounts(fullName: string): { explanations: number; chats: number } {
   const idx = index();
