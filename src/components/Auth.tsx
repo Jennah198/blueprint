@@ -95,7 +95,7 @@ export function AuthButton() {
     <span className="relative flex items-center whitespace-nowrap text-[13px] text-muted">
       {user.admin && <a href="/stats" className={`hidden sm:inline-flex ${item}`}>Usage</a>}
       <Link href="/account" title={`Signed in as @${user.login}`} className={`inline-flex ${item}`}>
-        <span className="lg:hidden">Account</span><span className="hidden font-mono lg:inline">@{user.login}</span>
+        Account
       </Link>
       {/* on a phone there's no room here: Account opens with the same button at the top */}
       <button onClick={() => void signOut()} disabled={signingOut} className={`hidden disabled:opacity-60 sm:inline-flex ${item}`}>{signingOut ? "Signing out" : "Sign out"}</button>
